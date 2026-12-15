@@ -39,6 +39,16 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000. Any static host works (GitHub Pages, Netlify, etc.).
 
+### Single-file offline version
+
+`tools/build_standalone.py` builds one self-contained HTML file (about 19 MB) with every script, anatomy dataset and both MRI simulators embedded. It opens directly from disk (double-click) and works without internet:
+
+```bash
+python3 tools/build_standalone.py
+```
+
+The output goes to `dist/radiology-physics-simulator.html`; `dist/` is not committed.
+
 ## Files
 
 | File | What it is |
@@ -52,6 +62,7 @@ Then open http://localhost:8000. Any static host works (GitHub Pages, Netlify, e
 | `quiz2.js` | Quiz mode for CT, X-ray and ultrasound |
 | `chest_ct.json`, `chest_ct.b64.txt` | Chest CT in HU (int16), 1.64 × 1.64 × 2 mm |
 | `head_ct.json`, `head_ct.b64.txt` | Head CT in HU (int16), 0.86 × 0.86 × 2.5 mm |
+| `tools/build_standalone.py` | Builds the single-file offline version (`dist/radiology-physics-simulator.html`) |
 | `tools/build_ct.py` | Builds the CT volumes from the source DICOM series (removes the table, denoises, downsamples) |
 
 The `.b64.txt` files hold base64-encoded compressed data (gzip for the CT volumes, zlib for the MRI anatomy). Base64 is used so the files can be served by hosts that refuse binary or archive types.
