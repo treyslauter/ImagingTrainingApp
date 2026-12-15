@@ -1,0 +1,850 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Real-Brain MRI Simulator</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: reading-room workstation. Controls left, image + k-space centre, physics right. */
+:root{
+  --bg:#000000; --panel:#0a0e11; --soft:#161d22; --line:#222d34; --ink:#e6edf1; --mute:#8d9fa9;
+  --accent:#4b9bf2; --accent-ink:#06101a; --ok:#4ac58a; --bad:#f0806f;
+  --csf:#5aa2ee; --gm:#ef8a52; --wm:#3fcb97; --fat:#e2ab2c; --les:#f06f9f; --line2:#3a4b56;
+  --sans:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif; --mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 28px}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 0 12px;border-bottom:1px solid var(--line)}
+header h1{font-size:19px;font-weight:600;margin:0;letter-spacing:-.01em}
+header p{margin:0;color:var(--mute);flex:1;min-width:240px;max-width:78ch;font-size:13px}.cachenote{margin:10px 0 0;padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--fat);border-radius:6px;color:var(--mute);font-size:12.5px}
+.layout{display:grid;gap:14px;padding-top:14px;grid-template-columns:292px minmax(340px,560px) minmax(0,1fr);align-items:start}
+@media(max-width:1200px){.layout{grid-template-columns:292px minmax(0,1fr)}.right{grid-column:1/-1}}
+@media(max-width:740px){.layout{grid-template-columns:minmax(0,1fr)}}
+.col{min-width:0;display:grid;gap:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px;min-width:0}
+.panel h2{margin:0 0 10px;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.seg{display:flex;background:var(--soft);border-radius:6px;padding:2px;gap:2px}
+.seg button{flex:1;border:0;background:transparent;color:var(--mute);padding:6px 4px;border-radius:5px;font:inherit;cursor:pointer;min-width:0}
+.seg button.on{background:var(--accent);color:var(--accent-ink)}
+button,select{font:inherit;color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn{background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:6px 9px;cursor:pointer;text-align:center}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.btns .btn{flex:1 1 auto;font-size:12.5px}
+select{width:100%;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.row{margin:10px 0 0}.row.off{display:none}
+.row label{display:flex;justify-content:space-between;gap:8px;color:var(--mute);margin-bottom:3px;font-size:13px}
+.row output{color:var(--ink);font-family:var(--mono);font-size:12.5px;font-weight:500;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent);margin:0}
+.chk{display:flex;gap:8px;align-items:center;margin:8px 0 0;color:var(--mute);font-size:13px;cursor:pointer}
+.tip{margin-top:8px;color:var(--mute);font-size:12.5px;line-height:1.45}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(122px,1fr));gap:6px}
+.presets .btn{text-align:left}
+.viewer{position:relative;background:#000;border-radius:8px;overflow:hidden;max-width:100%;aspect-ratio:1;touch-action:none}
+.viewer canvas{display:block;width:100%;height:100%;cursor:crosshair}
+.ov{position:absolute;font:11.5px/1.35 var(--mono);color:#e8eef2;text-shadow:0 0 3px #000,0 0 3px #000;padding:7px 9px;pointer-events:none}
+.ov.tl{top:0;left:0}.ov.tr{top:0;right:0;text-align:right}.ov.bl{bottom:0;left:0}.ov.br{bottom:0;right:0;text-align:right}
+.ov.a{top:0;left:50%;transform:translateX(-50%);padding-top:4px}.ov.s{top:50%;transform:translateY(-50%)}
+.ov.s.r{left:0}.ov.s.l{right:0}
+.loading{position:absolute;inset:0;display:grid;place-items:center;background:#000;color:#9fb2bd;font:13px var(--mono)}
+.hint{color:var(--mute);font-size:12.5px;margin:8px 0 0}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));gap:8px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+.stat .k{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stat .v{font:500 17px var(--mono);font-variant-numeric:tabular-nums;margin-top:2px}
+.stat .s{font-size:11.5px;color:var(--mute)}
+.kgrid{display:grid;grid-template-columns:minmax(0,256px) minmax(0,1fr);gap:12px}
+@media(max-width:560px){.kgrid{grid-template-columns:minmax(0,1fr)}}
+#kcv{width:100%;aspect-ratio:1;background:#000;border-radius:6px;cursor:crosshair;display:block}
+#kinfo{font:12px/1.4 var(--mono);color:var(--mute);margin-top:6px;min-height:3.6em;white-space:pre-line}
+.tag{display:inline-block;padding:2px 9px;border-radius:99px;background:var(--accent);color:var(--accent-ink);font-weight:600;font-size:12.5px}
+.weight p{margin:8px 0 0;color:var(--mute);font-size:13px}
+.plotbar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 12px;margin-bottom:6px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute)}
+.legend i{display:inline-block;width:11px;height:3px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.zoom{display:flex;gap:4px}.zoom button{background:var(--soft);border:1px solid var(--line);border-radius:5px;padding:1px 8px;cursor:pointer;font-size:12px}
+canvas.plot{width:100%;height:220px;display:block}
+.spinctl{display:grid;grid-template-columns:1fr auto;gap:8px}
+canvas.spin{width:100%;height:250px;display:block;margin-top:8px}canvas.spin.tr{height:170px}
+#spT{margin-top:6px}.spro{display:grid;grid-template-columns:repeat(auto-fit,minmax(88px,1fr));gap:6px;margin-top:8px;font-size:12px;color:var(--mute)}.spro b{display:block;font:500 14px "IBM Plex Mono",monospace;color:var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mute);font-weight:500;font-size:11.5px;letter-spacing:.04em;text-transform:uppercase}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.bar{display:inline-block;width:84px;height:8px;background:var(--soft);border-radius:4px;overflow:hidden;vertical-align:middle;margin-right:6px}
+.bar b{display:block;height:100%;border-radius:4px}
+.learn p{margin:0 0 9px;color:var(--mute);font-size:13px}.learn b{color:var(--ink)}
+.learn sup{font-size:.75em}
+#quizPanel,#qnote{display:none}
+body.quiz #quizPanel{display:block}
+body.quiz #presetPanel,body.quiz .ctl{display:none}
+body.quiz.qchal .ctl{display:grid}
+body.quiz.hideinfo .right,body.quiz.hideinfo .stats,body.quiz.hideinfo .weight,body.quiz.hideinfo .ov.tl,body.quiz.hideinfo .ov.tr{display:none}
+body.quiz.qchal.nonull .nullrow{display:none}
+body.quiz #qnote{display:block}
+.qhead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+#qText{margin:10px 0 6px;font-weight:600}
+.qopts{display:grid;gap:6px;margin-top:8px}.qopts .btn{text-align:left}
+.qopts .btn.right{border-color:var(--ok);color:var(--ok)}.qopts .btn.wrong{border-color:var(--bad);color:var(--bad)}
+#qFeedback{margin-top:8px;font-size:13px;color:var(--mute)}
+#qFeedback b{color:var(--ink)}
+#qChecks{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:4px;font-size:13px}
+#qChecks li{display:flex;gap:8px;color:var(--mute)}#qChecks li::before{content:"○";color:var(--mute)}
+#qChecks li.ok{color:var(--ink)}#qChecks li.ok::before{content:"●";color:var(--ok)}
+#qChecks .now{margin-left:auto;font-family:var(--mono);font-size:12px}
+.qactions{display:flex;gap:8px;margin-top:10px}
+.credit{margin-top:14px;color:var(--mute);font-size:12px;max-width:110ch}
+[hidden]{display:none!important}
+</style>
+
+<header>
+  <h1>MRI Physics Simulator</h1>
+  <p>Every image here is computed from a real head: the ICBM 152 average of 152 healthy adult brains. Each voxel is rebuilt from its own tissue mix whenever you change a setting, k-space included.</p>
+  <a class="btn" href="../abdomen/index.html" style="text-decoration:none;display:inline-block">Abdominal MRI simulator</a>
+  <button class="btn" id="quizBtn" type="button">Quiz mode</button>
+</header>
+<p class="cachenote">Heads up: the first time you open this page, it downloads about 4 MB of anatomy data, which can take a little while on a slow connection. Your browser keeps a copy for only about 10 minutes. After that, opening or reloading the page downloads it again.</p>
+<div class="layout">
+  <div class="col left">
+    <div class="panel" id="qnote">Controls are hidden until you answer. Drag on the image to change window and level, and hover to identify tissues.</div>
+    <div class="col ctl">
+      <div class="panel">
+        <h2>Field strength</h2>
+        <div class="seg" id="field"><button data-v="1.5" class="on" type="button">1.5 T</button><button data-v="3" type="button">3.0 T</button></div>
+        <h2 style="margin-top:14px">Pulse sequence</h2>
+        <div class="seg" id="seq"><button data-v="SE" class="on" type="button">SE</button><button data-v="FSE" type="button">FSE</button><button data-v="IR" type="button">IR</button><button data-v="GRE" type="button">GRE</button><button data-v="DWI" type="button">DWI</button><button data-v="DIXON" type="button">mDixon</button></div>
+        <div class="tip" id="seqDesc"></div>
+      </div>
+      <div class="panel" id="pTiming"><h2>Timing</h2></div>
+      <div class="panel" id="pGeom"><h2>Geometry and SNR</h2></div>
+      <div class="panel" id="pOpt"><h2>Options and artifacts</h2></div>
+    </div>
+  </div>
+
+  <div class="col center">
+    <div class="panel" id="quizPanel">
+      <div class="qhead">
+        <div class="seg" id="qCat"><button data-v="mixed" class="on" type="button">Mixed</button><button data-v="name" type="button">Name it</button><button data-v="chal" type="button">Challenges</button><button data-v="phys" type="button">Physics</button><button data-v="art" type="button">Artifacts</button></div>
+        <span id="qScore" style="font:500 13px var(--mono)">Score 0 / 0</span>
+      </div>
+      <div id="qText"></div><div id="qBody"></div><div id="qFeedback"></div>
+      <div class="qactions"><button class="btn" id="qSolve" type="button">Show solution</button><button class="btn primary" id="qNext" type="button">Next question</button></div>
+    </div>
+    <div class="panel" id="presetPanel"><h2>Presets</h2><div class="presets" id="presets"></div></div>
+    <div>
+      <div class="viewer" id="viewer">
+        <canvas id="img" width="512" height="512" aria-label="Simulated MRI image"></canvas>
+        <div class="ov a">A</div><div class="ov s r">R</div><div class="ov s l">L</div>
+        <div class="loading" id="loading">Loading anatomy…</div>
+        <div class="ov tl" id="ovTL"></div><div class="ov tr" id="ovTR"></div><div class="ov bl" id="ovBL"></div>
+      </div>
+      <p class="hint">Drag on the image to change window (left to right) and level (up and down). Double-click returns to auto-window. Hover to see which tissue is under the cursor.</p>
+      <label class="chk"><input type="checkbox" id="lockwin"> Lock window, so absolute signal changes show instead of auto-scaled ones</label>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="k">Scan time</div><div class="v" id="stTime">-</div><div class="s" id="stTimeS"></div></div>
+      <div class="stat"><div class="k">Relative SNR</div><div class="v" id="stSNR">-</div><div class="s">1.00 at defaults</div></div>
+      <div class="stat"><div class="k">Voxel size</div><div class="v" id="stVox">-</div><div class="s" id="stVoxS"></div></div>
+      <div class="stat"><div class="k">Fat shift</div><div class="v" id="stCS">-</div><div class="s">pixels, frequency axis</div></div>
+    </div>
+    <div class="panel">
+      <h2>k-space (raw data)</h2>
+      <div class="kgrid">
+        <div><canvas id="kcv" width="256" height="256" aria-label="k-space magnitude"></canvas><div id="kinfo">Hover over k-space for details. Click to add a spike.</div></div>
+        <div>
+          <div class="row" style="margin-top:0"><label for="kacq">Acquisition</label>
+            <select id="kacq"><option value="full">Full k-space</option><option value="pf">Partial Fourier (5/8 of phase lines)</option><option value="r2">Skip every other line (x2, no unfolding)</option></select></div>
+          <div class="row"><label>Reconstruct image from</label>
+            <div class="seg" id="krecon"><button data-v="all" class="on" type="button">All</button><button data-v="center" type="button">Centre</button><button data-v="edges" type="button">Edges</button></div></div>
+          <div class="row off" id="krRow"><label for="KR">Centre radius <output id="o_KR"></output></label><input type="range" id="KR" min="2" max="60" step="1" value="12"></div>
+          <div class="row"><label for="kmiss">Missing data</label>
+            <select id="kmiss"><option value="none">None</option><option value="lines">Random lost lines</option><option value="points">Random lost points</option><option value="centre">Lost centre lines</option></select></div>
+          <div class="row off" id="kmpRow"><label for="kmp">Amount lost <output id="o_kmp"></output></label><input type="range" id="kmp" min="1" max="50" step="1" value="15"></div>
+          <div class="row"><label for="rfn">RF interference</label>
+            <select id="rfn"><option value="none">None</option><option value="zip">Narrowband (zipper)</option><option value="broad">Broadband noise</option></select></div>
+          <div class="row off" id="rfaRow"><label for="rfa">Interference strength <output id="o_rfa"></output></label><input type="range" id="rfa" min="1" max="10" step="1" value="5"></div>
+          <div class="row off" id="rffRow"><label for="rff">Zipper frequency <output id="o_rff"></output></label><input type="range" id="rff" min="-100" max="100" step="2" value="40"></div>
+          <div class="btns"><button class="btn" id="kclear" type="button">Clear spikes</button></div>
+          <div class="tip" id="ktip"></div>
+        </div>
+      </div>
+    </div>
+    <div class="panel weight"><span class="tag" id="wTag">-</span><p id="wText"></p></div>
+  </div>
+
+  <div class="col right">
+    <div class="panel" id="pSpin">
+      <h2>Spin physics: phase and net magnetization</h2>
+      <div class="spinctl"><select id="spTis" aria-label="Tissue"></select><button class="btn" id="spPlay" type="button">Play</button></div>
+      <canvas id="spCv" class="spin" aria-label="Spin phases and net magnetization"></canvas>
+      <input type="range" id="spT" min="0" max="1000" value="0" aria-label="Time after excitation">
+      <div class="spro" id="spRo"></div>
+      <div class="row off" id="spFfRow"><label for="spFf">Fat fraction in the voxel <output id="o_spFf"></output></label><input type="range" id="spFf" min="0" max="100" value="50"></div>
+      <label class="chk"><input type="checkbox" id="spEx" checked> Exaggerate field inhomogeneity ×10 (teaching; real T2′ dephasing is slow at short TE)</label>
+      <label class="chk"><input type="checkbox" id="spLab"> Lab frame (the spins also turn at the Larmor frequency, slowed down)</label>
+      <canvas id="spTr" class="spin tr" aria-label="Net magnetization over time"></canvas>
+      <div class="tip" id="spTip"></div>
+    </div>
+    <div class="panel">
+      <h2>Longitudinal recovery (Mz) up to the moment of excitation</h2>
+      <div class="plotbar"><div class="legend" id="legend1"></div>
+        <div class="zoom" data-plot="mz"><button data-z="out" type="button" title="Show longer times">−</button><button data-z="in" type="button" title="Zoom in">+</button><button data-z="full" type="button" title="Show each curve until it levels off">Full</button><button data-z="reset" type="button">Reset</button></div></div>
+      <canvas class="plot" id="plotMz"></canvas><div class="tip" id="mzTip"></div>
+    </div>
+    <div class="panel">
+      <h2>Transverse decay (Mxy) after excitation</h2>
+      <div class="plotbar"><div class="legend" id="legend2"></div>
+        <div class="zoom" data-plot="mxy"><button data-z="out" type="button" title="Show longer times">−</button><button data-z="in" type="button" title="Zoom in">+</button><button data-z="full" type="button" title="Show each curve until it has decayed">Full</button><button data-z="reset" type="button">Reset</button></div></div>
+      <canvas class="plot" id="plotMxy"></canvas><div class="tip" id="mxyTip"></div>
+    </div>
+    <div class="panel" id="pDiff" hidden>
+      <h2>Diffusion attenuation: S / S<sub>0</sub> = e<sup>−b·ADC</sup></h2>
+      <div class="plotbar"><div class="legend" id="legend3"></div></div>
+      <canvas class="plot" id="plotDiff"></canvas><div class="tip" id="diffTip"></div>
+    </div>
+    <div class="panel"><h2>Tissue signal at current settings</h2><div class="scroll"><table id="tbl"></table></div></div>
+    <div class="panel learn">
+      <h2>How the image is calculated</h2>
+      <p><b>Spin echo:</b> S = PD · (1 − e<sup>−TR/T1</sup>) · e<sup>−TE/T2</sup></p>
+      <p><b>Inversion recovery:</b> S = PD · (1 − 2e<sup>−TI/T1</sup> + e<sup>−TR/T1</sup>) · e<sup>−TE/T2</sup>. A magnitude image shows |S|, so a tissue goes black when TI lands on its zero crossing, near T1 · ln 2 when TR is much longer than T1. Phase-sensitive reconstruction keeps the sign.</p>
+      <p><b>Spoiled gradient echo:</b> S = PD · sin α · (1 − E1) / (1 − cos α · E1) · e<sup>−TE/T2*</sup>, with E1 = e<sup>−TR/T1</sup>. With no 180° pulse, decay follows T2*.</p>
+      <p><b>From tissue to pixel:</b> each voxel of the real brain holds fractions of CSF, gray matter, white matter, fat, muscle and bone, estimated from the template's own T1, T2 and PD images. The signal of a voxel is the fraction-weighted sum of tissue signals. A slice thicker than 2 mm averages neighbouring 2 mm slices, so partial volume is real.</p>
+      <p><b>Spin phase:</b> each spin has a phase, the angle of its transverse vector. The net transverse magnetization is the vector sum, so signal = Mxy0 · e<sup>−t/T2</sup> · |mean of e<sup>iφ</sup>|. Field inhomogeneity makes the spins precess at different rates (width 1/T2′, with 1/T2* = 1/T2 + 1/T2′). A 180° pulse mirrors each phase, so the static part rephases at TE, while the T2 part cannot be recovered. A gradient echo reverses only the gradient-induced phase.</p>
+      <p><b>Diffusion-weighted imaging:</b> S = PD · (1 − e<sup>−TR/T1</sup>) · e<sup>−TE/T2</sup> · e<sup>−b·ADC</sup>. The ADC map is ln(S<sub>0</sub> / S<sub>b</sub>) ÷ b, calculated from a b = 0 image and the chosen b image. Each tissue has one average ADC, so the image is a trace-weighted average over directions.</p>
+      <p><b>Diffusion direction:</b> in white matter, ADC along a fibre is about 1.5 and across it about 0.4 ×10⁻³ mm²/s. A single gradient direction therefore darkens fibres that run parallel to it. This simulator uses an approximate fibre-orientation pattern (L–R callosal fibres, A–P at the poles and lateral association tracts, S–I elsewhere), not measured tensors.</p>
+      <p><b>mDixon:</b> the opposed-phase echo is at TE = 1 ⁄ (2 · 3.5 ppm · γB<sub>0</sub>), about 2.2 ms at 1.5 T and 1.1 ms at 3 T; the in-phase echo is at twice that. Water = (IP + OP) ⁄ 2 and fat = (IP − OP) ⁄ 2.</p>
+      <p><b>Susceptibility:</b> sources are modelled as dipoles. The field offset falls as 1 ⁄ r³; gradient-echo signal is multiplied by e<sup>−TE·R2′</sup> and signal is shifted along the frequency axis by Δf ⁄ (bandwidth per pixel).</p>
+      <p><b>Acquisition:</b> the signal map is resampled to your FOV, Fourier transformed, cut to your matrix, given noise and artifacts, and transformed back. Scan time = TR × phase steps × NEX ÷ echo train length. SNR scales with voxel volume × √(phase steps × NEX ÷ bandwidth) × field strength.</p>
+      <p><b>Artifacts modeled:</b> Gibbs ringing and blurring from truncating k-space; wraparound when the head is larger than the FOV along the phase direction; fat shift along the frequency axis of (3.5 ppm × 42.58 MHz/T × B0) ÷ (bandwidth per pixel); ghosting from random shifts between phase-encode lines; aliasing when lines are skipped; stripes from k-space spikes; Rician noise.</p>
+      <p><b>Not modeled:</b> EPI distortion and ghosting, eddy currents, full diffusion tensors and kurtosis, coil sensitivity, B1 inhomogeneity, flow, Dixon chemical-shift displacement, a measured susceptibility map, magnetization transfer, true slice profiles and parallel-imaging unfolding. Tissue values are typical literature numbers, rounded for teaching. Lesions are inserted shapes placed on the real anatomy. FSE blurring uses one average T2 and a fixed echo spacing.</p>
+    </div>
+  </div>
+</div>
+<p class="credit">Anatomy: ICBM 152 Nonlinear Symmetric 2009a template (Fonov et al., NeuroImage 2009 and 2011), the T1, T2 and PD images with the CSF and gray matter maps; the white matter map comes from the same template release. Tissue fractions per voxel were estimated by linear unmixing of the three images. The left of the image is the patient's right.</p>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const N=256,GW=192,GH=220,N2=GW*GH,MATS=[64,96,128,192,256];
+const ANAT={z0:-60,dz:2,n:76};
+const clamp=(x,a,b)=>x<a?a:x>b?b:x;
+const sm=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+
+/* ---------- tissues: [1.5 T, 3 T], times in ms ---------- */
+const TIS={
+ csf:{n:"CSF",pd:1,t1:[4000,4300],t2:[2000,1800],t2s:[1200,900],adc:3.0},
+ gm:{n:"Gray matter",pd:.82,t1:[950,1350],t2:[100,90],t2s:[70,50],adc:.85},
+ wm:{n:"White matter",pd:.70,t1:[600,830],t2:[80,70],t2s:[55,40],adc:.75},
+ fat:{n:"Fat",ff:.95,pd:.95,t1:[260,380],t2:[80,70],t2s:[40,25],adc:.15},
+ bone:{n:"Bone / air",ff:.45,pd:.04,t1:[1000,1200],t2:[1,1],t2s:[.5,.4],adc:.1},
+ musc:{n:"Muscle / skin",ff:.06,pd:.72,t1:[870,1420],t2:[47,32],t2s:[30,20],adc:1.5},
+ ms:{n:"MS plaque",pd:.86,t1:[1100,1450],t2:[160,140],t2s:[100,80],adc:1.1},
+ edema:{n:"Vasogenic edema",pd:.90,t1:[1250,1650],t2:[220,190],t2s:[140,110],adc:1.6},
+ rim:{n:"Enhancing tumor rim",pd:.85,t1:[1000,1350],t2:[120,105],t2s:[70,55],gd:1,adc:.9},
+ core:{n:"Necrotic core",pd:.95,t1:[2400,2800],t2:[500,450],t2s:[250,200],adc:2.2},
+ inf:{n:"Acute infarct",pd:.90,t1:[1200,1600],t2:[110,100],t2s:[75,60],adc:.45},
+ lip:{n:"Pericallosal lipoma (fat)",ff:.95,pd:.95,t1:[260,380],t2:[80,70],t2s:[40,25],adc:.15},
+ fwm:{n:"Fat–water mixed lesion",ff:.5,pd:.90,t1:[420,600],t2:[90,80],t2s:[45,30],adc:.8},
+ wmx:{n:"WM fibres L–R",pd:.70,t1:[600,830],t2:[80,70],t2s:[55,40],adc:.4},
+ wmy:{n:"WM fibres A–P",pd:.70,t1:[600,830],t2:[80,70],t2s:[55,40],adc:.4},
+ wmz:{n:"WM fibres S–I",pd:.70,t1:[600,830],t2:[80,70],t2s:[55,40],adc:.4}};
+const KEYS=Object.keys(TIS),IX={};KEYS.forEach((k,i)=>IX[k]=i);
+const ICSF=IX.csf,IGM=IX.gm,IWM=IX.wm,IFAT=IX.fat,IBONE=IX.bone,IMUS=IX.musc,IMS=IX.ms,IED=IX.edema,IRIM=IX.rim,ICORE=IX.core,IINF=IX.inf,ILIP=IX.lip,IFW=IX.fwm,IWX=IX.wmx,IWY=IX.wmy,IWZ=IX.wmz;
+const COL={csf:"--csf",gm:"--gm",wm:"--wm",fat:"--fat"};
+
+/* ---------- state ---------- */
+const DEF={field:"1.5",seq:"SE",TR:500,TE:15,TI:2500,FA:70,ETL:8,psir:false,Z:16,NEX:2,NX:3,NY:3,FOV:240,THK:4,BW:32,pdir:"AP",fatsat:false,gd:false,MOT:0,path:"none",b:1000,adcmap:false,kacq:"full",krecon:"all",KR:12,skull:false,ddir:"trace",dout:"water",susc:"none",kmiss:"none",kmp:15,rfn:"none",rfa:5,rff:40};
+const P=Object.assign({},DEF);
+const SPIKES=[],WIN={auto:true,W:1,L:.5};
+let A=null,lastDisp=new Float32Array(N*N),kLog=new Float32Array(N*N),kNU=N,kNV=N,SIG=null;
+
+/* ---------- physics ---------- */
+const fi=()=>P.field==="3"?1:0,B0=()=>parseFloat(P.field);
+function props(k){const d=TIS[k],f=fi();let T1=d.t1[f],T2=d.t2[f],T2s=d.t2s[f];
+ if(d.gd&&P.gd){const r1=f?3.5:4;T1=1/(1/T1+r1*.45/1000);T2*=.85}
+ if(k==="fat"&&P.seq==="FSE")T2*=1.8;
+ let ADC=d.adc;if(k==="wmx"||k==="wmy"||k==="wmz")ADC=P.ddir===k[2]?1.5:.4;
+ return{PD:d.pd,T1,T2,T2s,ADC}}
+const isG=()=>P.seq==="GRE"||P.seq==="DIXON";
+const dixDT=()=>3.355/B0();
+function sigOf(k){const{PD,T1,T2,T2s,ADC}=props(k),E1=Math.exp(-P.TR/T1);let v;
+ if(P.seq==="SE"||P.seq==="FSE")v=PD*(1-E1)*Math.exp(-P.TE/T2);
+ else if(P.seq==="IR")v=PD*(1-2*Math.exp(-P.TI/T1)+E1)*Math.exp(-P.TE/T2);
+ else if(P.seq==="DWI")v=PD*(1-E1)*Math.exp(-P.TE/T2)*Math.exp(-P.b*ADC*1e-3);
+ else{const a=P.FA*Math.PI/180;v=PD*Math.sin(a)*(1-E1)/(1-Math.cos(a)*E1)*Math.exp(-P.TE/T2s);
+  if(P.seq==="DIXON"){const ff=TIS[k].ff||0;v=P.dout==="water"?v*(1-ff):P.dout==="fat"?v*ff:P.dout==="op"?v*(1-2*ff):v}}
+ if((k==="fat"||k==="lip")&&P.fatsat&&P.seq!=="DIXON")v*=.06;return v}
+const allSig=()=>KEYS.map(sigOf);
+const acqFrac=()=>P.kacq==="pf"?.625:P.kacq==="r2"?.5:1;
+const irEtl=()=>P.TE>=60?P.ETL:1;
+function snrRel(){const nx=MATS[P.NX],ny=MATS[P.NY],vox=(P.FOV/nx)*(P.FOV/ny)*P.THK,vox0=(240/192)*(240/192)*4;
+ return(vox/vox0)*Math.sqrt(ny*acqFrac()*P.NEX/384)*Math.sqrt(32/P.BW)*(B0()/1.5)}
+function scanSec(){if(P.seq==="DWI")return P.TR*P.NEX*(P.b>0?(P.ddir==="trace"?4:2):1)/1000;let t=P.TR*MATS[P.NY]*acqFrac()*P.NEX/1000;if(P.seq==="FSE")t/=P.ETL;if(P.seq==="IR")t/=irEtl();return t}
+const fmtTime=s=>s>=60?Math.floor(s/60)+" min "+String(Math.round(s%60)).padStart(2,"0")+" s":s.toFixed(1)+" s";
+function fatShiftPx(){return(3.5e-6*42.577e6*B0())/(P.BW*1000/MATS[P.NX])}
+function nullTI(k){const T1=props(k).T1;return T1*Math.log(2/(1+Math.exp(-P.TR/T1)))}
+const SEQD={SE:"Spin echo: a 90° pulse, then a 180° pulse that cancels static field inhomogeneity, so decay follows true T2.",
+ FSE:"Fast spin echo: several 180° echoes per TR fill several k-space lines, so the scan is ETL times faster. Later echoes weight the outer k-space lines less, which blurs along the phase direction. Fat stays bright.",
+ IR:"Inversion recovery: a 180° inversion pulse, a wait of TI, then a spin-echo readout. Tissues pass through zero while recovering, so one can be nulled.",
+ DWI:"Diffusion-weighted spin-echo EPI: two strong gradient pulses around the 180° pulse make moving water lose signal. The loss is e^(−b·ADC), so free water darkens and restricted water stays bright. A single shot fills k-space, and scan time is b = 0 plus three directions.",
+ DIXON:"mDixon: a multi-echo spoiled gradient echo acquired at the opposed-phase and in-phase echo times. Fat and water precess 3.5 ppm apart, so at the opposed-phase TE they subtract and at the in-phase TE they add. Solving the two echoes gives separate water-only and fat-only images, with fat suppression that does not depend on a uniform field.",
+ GRE:"Spoiled gradient echo: a partial flip angle and no 180° pulse, so TR can be short. Decay follows T2*, and the flip angle sets the T1 weighting."};
+
+/* ---------- atlas ---------- */
+async function loadAtlas(){
+  const resp=await fetch("brain.b64.txt");
+ if(!resp.ok)throw new Error("HTTP "+resp.status);
+ // GitHub Pages gzips the file, so Content-Length is the compressed size;
+ // the stream gives uncompressed bytes. Use the known file size instead.
+ const TOTAL=5672656;
+ const reader=resp.body.getReader(),chunks=[],msg=$("loading");
+ let got=0;
+ for(;;){
+  const{done,value}=await reader.read();
+  if(done)break;
+  chunks.push(value);got+=value.length;
+  msg.textContent=`Loading anatomy… ${Math.min(99,Math.round(got/TOTAL*100))}%  (${(got/1e6).toFixed(1)} of ${(TOTAL/1e6).toFixed(1)} MB)`;
+ }
+ msg.textContent="Decoding anatomy…";
+ await new Promise(r=>setTimeout(r,0));   // let the text paint before the decode step
+ const t=new TextDecoder().decode(await new Blob(chunks).arrayBuffer()).trim();
+ const bin=Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+ const raw=new Uint8Array(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+ for(let r=0,m=raw.length/GW;r<m;r++){let a=0;const o=r*GW;for(let x=0;x<GW;x++){a=(a+raw[o+x])&255;raw[o+x]=a}}
+ A=raw}
+/* real-brain voxel -> fractions of each tissue channel (patient right = +x, anterior = +y) */
+const MSL=[[-22,-12,22,4,9,4.5],[20,-6,20,3.8,7,4.5],[36,-22,28,3.8,5,3.5],[-16,26,20,3.8,6,4],[31,-20,30,3.2,5,3.5],[-30,-2,34,3.2,5,3.5],[3,10,24,2.5,5,2.5],[-36,12,20,3.8,6,3.5],[24,18,12,3.2,5,3.5]];
+const TUM={x:28,y:6,z:22},INF={x:34,y:-8,z:18,rx:13,ry:20,rz:10};
+function chanFrac(k,o,zmm,F){F.fill(0);const b=k*4*N2,t=A[b+o];if(!t)return 0;
+ const f1=A[b+N2+o]/255,f2=A[b+2*N2+o]/255,f3=A[b+3*N2+o]/255;
+ if(t&16){if(P.skull)return 0;F[IFAT]=f1;F[IMUS]=f2;F[IBONE]=f3;F[ICSF]=Math.max(0,1-f1-f2-f3);return 1}
+ F[ICSF]=f1;F[IGM]=f2;F[IWM]=f3;
+ if(P.path==="none"){fibSplit(F,o,zmm);return 1}
+ const x=o%GW-96,y=92-((o/GW)|0);
+ if(P.path==="ms"){let wl=0;for(const e of MSL){const d=Math.sqrt(((x-e[0])/e[3])**2+((y-e[1])/e[4])**2+((zmm-e[2])/e[5])**2);wl=Math.max(wl,sm((1-d)/.3))}
+  const m=F[IWM]*wl;F[IMS]=m;F[IWM]-=m}
+ else if(P.path==="tumor"){const r=Math.hypot(x-TUM.x,y-TUM.y,zmm-TUM.z),u=sm((20-r)/5);if(u>0){const cw=sm((7-r)/1.2),rw=Math.max(0,sm((9.5-r)/1)-cw),ew=Math.max(0,u-cw-rw),p=F[IGM]+F[IWM];
+  F[ICORE]=p*cw;F[IRIM]=p*rw;F[IED]=p*ew;F[IGM]*=1-u;F[IWM]*=1-u}}
+ else if(P.path==="infarct"){const d=Math.sqrt(((x-INF.x)/INF.rx)**2+((y-INF.y)/INF.ry)**2+((zmm-INF.z)/INF.rz)**2),u=sm((1-d)/.2);if(u>0){const p=F[IGM]+F[IWM];F[IINF]=p*u;F[IGM]*=1-u;F[IWM]*=1-u}}
+ else{const lip=P.path==="lipoma",d=lip?Math.sqrt((x/7)**2+((y-10)/32)**2+((zmm-28)/5)**2):Math.hypot(x+28,y+5,zmm-16)/9,u=sm((1-d)/.15);
+  if(u>0){const p=F[ICSF]+F[IGM]+F[IWM];F[lip?ILIP:IFW]=p*u;F[ICSF]*=1-u;F[IGM]*=1-u;F[IWM]*=1-u}}
+ fibSplit(F,o,zmm);return 1}
+const SUS={bleeds:[[-20,-10,17,20],[25,15,16,20],[-32,25,14,20],[10,-35,19,20],[34,-20,13,20]],metal:[[-30,-5,16,400]],air:[[0,82,16,260],[52,-30,-36,200],[-52,-30,-36,200],[0,35,-24,140]]};
+function suscField(x,y,z){const L=SUS[P.susc];if(!L)return 0;let d=0;for(const s of L){const dx=x-s[0],dy=y-s[1],dz=z-s[2],r2=Math.max(dx*dx+dy*dy+dz*dz,6.25);d+=s[3]*(3*dz*dz/r2-1)/(r2*Math.sqrt(r2))}return d}
+const R2P=()=>.0936*B0();
+const bloomAt=r=>Math.exp(-P.TE*R2P()*20/(r*r*r));
+function fibSplit(F,o,z){if(P.seq!=="DWI"||P.ddir==="trace"||!F[IWM])return;
+ const x=o%GW-96,y=92-((o/GW)|0),ax=Math.abs(x);
+ const ap=Math.max(sm((Math.abs(y)-42)/8),sm((ax-28)/6)*sm((z-12)/6)*sm((40-Math.abs(y))/8));
+ const lr=sm((24-ax)/8)*sm((z-6)/6)*(1-ap);
+ let wx=lr,wy=ap,wz=Math.max(0,1-lr-ap);const s=wx+wy+wz||1;wx/=s;wy/=s;wz/=s;
+ const m=F[IWM];F[IWX]=m*wx;F[IWY]=m*wy;F[IWZ]=m*wz;F[IWM]=0}
+const vsB=new Float32Array(N2),vsF=new Float32Array(N2),FV=new Float32Array(KEYS.length);
+function buildSlab(sg){vsB.fill(0);vsF.fill(0);
+ const half=P.THK/2,ks=[];for(let k=0;k<ANAT.n;k++)if(Math.abs(ANAT.z0+k*ANAT.dz-P.Z)<=half+1e-6)ks.push(k);
+ if(!ks.length)ks.push(clamp(Math.round((P.Z-ANAT.z0)/ANAT.dz),0,ANAT.n-1));
+ const w=1/ks.length;
+ for(const k of ks){const zmm=ANAT.z0+k*ANAT.dz;
+  for(let o=0;o<N2;o++){if(!chanFrac(k,o,zmm,FV))continue;let s=0;for(let i=0;i<FV.length;i++)if(i!==IFAT&&FV[i])s+=FV[i]*sg[i];let f=FV[IFAT]*sg[IFAT],o2=o;
+   if(P.susc!=="none"){const x=o%GW-96,y=92-((o/GW)|0),d=suscField(x,y,zmm);let att=1;
+    if(isG())att=Math.exp(-P.TE*R2P()*Math.abs(d));
+    if(P.susc==="metal"){const rr=Math.hypot(x+30,y+5,zmm-16);att*=sm((rr-3)/2)}
+    s*=att;f*=att;
+    const sh=Math.round(clamp(d*42.577*B0()*P.FOV/(P.BW*1000),-15,15));
+    if(sh){const c=o%GW,r=(o/GW)|0;if(P.pdir==="AP"){const c2=c+sh;o2=c2>=0&&c2<GW?r*GW+c2:-1}else{const r2=r+sh;o2=r2>=0&&r2<GH?r2*GW+c:-1}}}
+   if(o2<0)continue;vsB[o2]+=w*s;vsF[o2]+=w*f}}}
+function bil(g,c,r){if(c<-1||r<-1||c>=GW||r>=GH)return 0;const c0=Math.floor(c),r0=Math.floor(r),fx=c-c0,fy=r-r0,
+ i0=c0>=0&&c0<GW,i1=c0+1>=0&&c0+1<GW,j0=r0>=0&&r0<GH,j1=r0+1>=0&&r0+1<GH,
+ a=i0&&j0?g[r0*GW+c0]:0,b=i1&&j0?g[r0*GW+c0+1]:0,c2=i0&&j1?g[(r0+1)*GW+c0]:0,d=i1&&j1?g[(r0+1)*GW+c0+1]:0;
+ return(a*(1-fx)+b*fx)*(1-fy)+(c2*(1-fx)+d*fx)*fy}
+
+/* ---------- FFT (N = 256) ---------- */
+const REV=new Uint16Array(N),CS=new Float64Array(N/2),SN=new Float64Array(N/2);
+for(let i=0;i<N;i++){let r=0;for(let b=0;b<8;b++)if(i&(1<<b))r|=1<<(7-b);REV[i]=r}
+for(let i=0;i<N/2;i++){CS[i]=Math.cos(2*Math.PI*i/N);SN[i]=Math.sin(2*Math.PI*i/N)}
+function fft1(re,im,inv){for(let i=0;i<N;i++){const j=REV[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+ for(let len=2;len<=N;len<<=1){const h=len>>1,st=N/len;for(let i=0;i<N;i+=len)for(let k=0;k<h;k++){const wr=CS[k*st],wi=(inv?1:-1)*SN[k*st],a=i+k,b=a+h,xr=re[b]*wr-im[b]*wi,xi=re[b]*wi+im[b]*wr;re[b]=re[a]-xr;im[b]=im[a]-xi;re[a]+=xr;im[a]+=xi}}}
+const TR_=new Float64Array(N),TI_=new Float64Array(N);
+function fft2(re,im,inv){for(let y=0;y<N;y++)fft1(re.subarray(y*N,y*N+N),im.subarray(y*N,y*N+N),inv);
+ for(let x=0;x<N;x++){for(let y=0;y<N;y++){TR_[y]=re[y*N+x];TI_[y]=im[y*N+x]}fft1(TR_,TI_,inv);for(let y=0;y<N;y++){re[y*N+x]=TR_[y];im[y*N+x]=TI_[y]}}}
+
+/* ---------- reconstruction pipeline ---------- */
+const kRe=new Float64Array(N*N),kIm=new Float64Array(N*N);
+let seed=1;const rnd=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+const gauss=()=>{let u=rnd()||1e-9;return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*rnd())};
+seed=7;const MOTG=new Float64Array(N).map(()=>gauss());
+seed=99;const MISSL=new Float64Array(N).map(()=>rnd()),MISSP=new Float64Array(N*N).map(()=>rnd()),ZPH=new Float64Array(N).map(()=>rnd()*6.2832);
+const sgn=k=>k<N/2?k:k-N;
+function reconKeep(su,sv,nU,nV){if(P.krecon==="all")return true;const rho=Math.hypot(su/(nU/2),sv/(nV/2)),inC=rho<P.KR/100;return P.krecon==="center"?inC:!inC}
+function reconstruct(sg){
+ buildSlab(sg);
+ const FOV=P.FOV,pAP=P.pdir==="AP",nx=MATS[P.NX],ny=MATS[P.NY];
+ const shMm=P.seq==="DIXON"?0:fatShiftPx()*FOV/nx;
+ for(let v=0;v<N;v++)for(let u=0;u<N;u++){
+  const xs=(u+.5)/N*FOV-FOV/2,ys=(v+.5)/N*FOV-FOV/2;let s=0;
+  for(let w=-2;w<=2;w++){const xx=pAP?xs:xs+w*FOV,yy=pAP?ys+w*FOV:ys;
+   if(Math.abs(xx)>110||yy<-150||yy>110)continue;
+   s+=bil(vsB,96-xx,110+yy);
+   s+=bil(vsF,96-(pAP?xx-shMm:xx),110+(pAP?yy:yy-shMm))}
+  kRe[v*N+u]=s;kIm[v*N+u]=0}
+ fft2(kRe,kIm,false);
+ const nU=pAP?nx:ny,nV=pAP?ny:nx,nPh=pAP?ny:nx;
+ const win=(k,n)=>{const s=sgn(k);return s>=-n/2&&s<n/2};
+ const acq=l=>{const s=sgn(l);if(P.kacq==="pf")return s>=-Math.round(nPh/8);if(P.kacq==="r2")return((s%2)+2)%2===0;return true};
+ const keep=(u,v)=>win(u,nU)&&win(v,nV)&&acq(pAP?v:u);
+ let nKept=0;for(let v=0;v<N;v++)for(let u=0;u<N;u++)if(keep(u,v))nKept++;
+ const sigImg=.0105/snrRel(),sigK=sigImg*N*N/Math.sqrt(Math.max(1,nKept));
+ const fseW=l=>{if(P.seq!=="FSE"&&!(P.seq==="IR"&&P.TE>=60))return 1;const e=Math.abs(sgn(l))/(nPh/2);return Math.exp(-e*(P.ETL-1)*10/90)};
+ const rfB=P.rfn==="broad"?1+P.rfa*.9:1;
+ const mAP=pAP;
+ const miss=(u,v)=>{if(P.kmiss==="none")return false;const l=mAP?v:u;
+  if(P.kmiss==="centre"){const w=Math.max(1,Math.round(P.kmp/50*nPh*.25));return Math.abs(sgn(l))<w/2}
+  const r=P.kmiss==="lines"?MISSL[l]:MISSP[v*N+u];return r<P.kmp/100};
+ seed=12345;
+ for(let v=0;v<N;v++)for(let u=0;u<N;u++){const k=v*N+u;
+  if(!keep(u,v)){kRe[k]=kIm[k]=0;continue}
+  const line=pAP?v:u,wgt=fseW(line);kRe[k]*=wgt;kIm[k]*=wgt;
+  if(P.MOT>0){const ph=-2*Math.PI*sgn(line)*(P.MOT*.3*MOTG[line])/FOV,c=Math.cos(ph),s=Math.sin(ph),r=kRe[k]*c-kIm[k]*s;kIm[k]=kRe[k]*s+kIm[k]*c;kRe[k]=r}
+  kRe[k]+=sigK*rfB*gauss();kIm[k]+=sigK*rfB*gauss();
+  if(miss(u,v)){kRe[k]=kIm[k]=0}}
+ if(P.kacq==="pf"){for(let v=0;v<N;v++)for(let u=0;u<N;u++){if(!win(u,nU)||!win(v,nV)||keep(u,v))continue;
+  const k=v*N+u,k2=((N-v)%N)*N+(N-u)%N;if(keep((N-u)%N,(N-v)%N)){kRe[k]=kRe[k2];kIm[k]=-kIm[k2]}}}
+ for(const sp of SPIKES){const u=(sp.ku+N)%N,v=(sp.kv+N)%N,k=v*N+u;if(!keep(u,v))continue;const amp=.035*N*N;kRe[k]+=amp*Math.cos(sp.ph);kIm[k]+=amp*Math.sin(sp.ph)}
+ if(P.rfn==="zip"){const fi=Math.round(P.rff*nU/200),amp=P.rfa*.00009*N*N;
+  for(let v=0;v<N;v++)for(let u=0;u<N;u++){if(!keep(u,v)||miss(u,v))continue;const l=pAP?v:u,m=pAP?u:v,ph=ZPH[l]+2*Math.PI*fi*sgn(m)/N,k=v*N+u;kRe[k]+=amp*Math.cos(ph);kIm[k]+=amp*Math.sin(ph)}}
+ kNU=nU;kNV=nV;
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){const k=((y+N/2)%N)*N+(x+N/2)%N,m=Math.hypot(kRe[k],kIm[k]);kLog[y*N+x]=m>0?Math.log10(m):-99}
+ if(P.krecon!=="all")for(let v=0;v<N;v++)for(let u=0;u<N;u++)if(!reconKeep(sgn(u),sgn(v),nU,nV)){const k=v*N+u;kRe[k]=kIm[k]=0}
+ fft2(kRe,kIm,true);
+ const real=P.seq==="IR"&&P.psir,sc=1/(N*N);
+ for(let k=0;k<N*N;k++)lastDisp[k]=real?kRe[k]*sc:Math.hypot(kRe[k],kIm[k])*sc;
+ return real}
+let ADCMODE=false;
+function render(){
+ if(!A)return;
+ if(P.seq==="DIXON")P.TE=+(dixDT()*(P.dout==="op"?1:2)).toFixed(2);
+ const sg=allSig();SIG=sg;ADCMODE=false;let real;
+ if(P.seq==="DWI"&&P.adcmap&&P.b>0){
+  const b=P.b;P.b=0;reconstruct(allSig());const S0=Float32Array.from(lastDisp);P.b=b;real=reconstruct(sg);
+  let m0=1e-9;for(let k=0;k<N*N;k++)if(S0[k]>m0)m0=S0[k];
+  for(let k=0;k<N*N;k++){const s0=S0[k],s1=lastDisp[k];lastDisp[k]=s0>.06*m0&&s1>0?clamp(Math.log(s0/s1)/b*1000,0,3.5)/1000:0}
+  ADCMODE=true;if(WIN.auto){WIN.W=.003;WIN.L=.0015}}
+ else{real=reconstruct(sg);
+  if(WIN.auto&&!$("lockwin").checked){const s=[];for(let k=0;k<N*N;k+=7)s.push(real?Math.abs(lastDisp[k]):lastDisp[k]);s.sort((a,b)=>a-b);
+   const hi=Math.max(s[Math.floor(s.length*.995)],1e-6);if(real){WIN.W=2*hi;WIN.L=0}else{WIN.W=hi;WIN.L=hi/2}}}
+ draw();drawK();info();
+ if(typeof quizOnRender==="function")quizOnRender()}
+
+/* ---------- image drawing ---------- */
+const cv=$("img"),cx=cv.getContext("2d"),off=document.createElement("canvas");off.width=N;off.height=N;
+const offx=off.getContext("2d"),idata=offx.createImageData(N,N);
+function draw(){const lo=WIN.L-WIN.W/2,sc=255/WIN.W,d=idata.data;
+ for(let k=0;k<N*N;k++){const g=clamp((lastDisp[k]-lo)*sc,0,255);d[4*k]=d[4*k+1]=d[4*k+2]=g;d[4*k+3]=255}
+ offx.putImageData(idata,0,0);cx.imageSmoothingEnabled=true;cx.imageSmoothingQuality="high";cx.drawImage(off,0,0,cv.width,cv.height);
+ hoverText(null)}
+function ovText(){const s=P.seq;return`${s} · ${P.field} T<br>TR ${P.TR} / TE ${P.TE}${s==="IR"?" / TI "+P.TI:""}${s==="GRE"||s==="DIXON"?" / FA "+P.FA+"°":""}${s==="DWI"?" / b "+P.b:""}${s==="FSE"||(s==="IR"&&P.TE>=60)?" / ETL "+P.ETL:""}`}
+function hoverText(h){$("ovTL").innerHTML=ovText();
+ $("ovTR").innerHTML=`Z ${P.Z>=0?"+":""}${P.Z} mm · THK ${P.THK}<br>FOV ${P.FOV} · ${MATS[P.NX]}×${MATS[P.NY]}`;
+ $("ovBL").innerHTML=(ADCMODE?"ADC map · ":"")+`W ${(WIN.W*1000).toFixed(ADCMODE?1:0)}  L ${(WIN.L*1000).toFixed(ADCMODE?1:0)}`+(h?`<br>${h.name} · ${ADCMODE?(h.val*1000).toFixed(2)+" ×10⁻³ mm²/s":(h.val*1000).toFixed(0)}`:"")}
+function pixToVox(u,v){const FOV=P.FOV,xs=(u+.5)/N*FOV-FOV/2,ys=(v+.5)/N*FOV-FOV/2,c=Math.round(96-xs),r=Math.round(110+ys);return(c<0||r<0||c>=GW||r>=GH)?-1:r*GW+c}
+function hoverAt(e){const r=cv.getBoundingClientRect(),u=Math.floor((e.clientX-r.left)/r.width*N),v=Math.floor((e.clientY-r.top)/r.height*N);
+ if(u<0||v<0||u>=N||v>=N)return null;const o=pixToVox(u,v);let name="Air";
+ if(o>=0&&A){const k=clamp(Math.round((P.Z-ANAT.z0)/ANAT.dz),0,ANAT.n-1);if(chanFrac(k,o,ANAT.z0+k*ANAT.dz,FV)){let b=0;for(let i=1;i<FV.length;i++)if(FV[i]>FV[b])b=i;name=TIS[KEYS[b]].n}}
+ return{name,val:lastDisp[v*N+u]}}
+let drag=null;
+cv.addEventListener("pointerdown",e=>{drag={x:e.clientX,y:e.clientY,W:WIN.W,L:WIN.L};cv.setPointerCapture(e.pointerId)});
+cv.addEventListener("pointermove",e=>{if(drag){WIN.auto=false;WIN.W=Math.max(1e-4,drag.W*Math.exp((e.clientX-drag.x)/200));WIN.L=drag.L-(e.clientY-drag.y)*drag.W/300;
+  const lo=WIN.L-WIN.W/2,sc=255/WIN.W,d=idata.data;for(let k=0;k<N*N;k++){const g=clamp((lastDisp[k]-lo)*sc,0,255);d[4*k]=d[4*k+1]=d[4*k+2]=g}
+  offx.putImageData(idata,0,0);cx.drawImage(off,0,0,cv.width,cv.height);hoverText(null);return}
+ hoverText(hoverAt(e))});
+cv.addEventListener("pointerup",()=>{drag=null});
+cv.addEventListener("pointerleave",()=>{if(!drag)hoverText(null)});
+cv.addEventListener("dblclick",()=>{WIN.auto=true;$("lockwin").checked=false;schedule()});
+$("lockwin").addEventListener("change",schedule);
+
+/* ---------- k-space ---------- */
+const kcv=$("kcv"),kcx=kcv.getContext("2d"),kdata=kcx.createImageData(N,N);
+function drawK(){let mx=-99;for(let i=0;i<N*N;i++)if(kLog[i]>mx)mx=kLog[i];
+ const lo=mx-3.8,d=kdata.data;
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=y*N+x,g=clamp((kLog[i]-lo)/(mx-lo),0,1),on=reconKeep(x-N/2,y-N/2,kNU,kNV),v=Math.pow(g,1.15)*255;
+  d[4*i]=on?v:v*.22;d[4*i+1]=on?v:v*.26;d[4*i+2]=on?v:v*.45;d[4*i+3]=255}
+ kcx.putImageData(kdata,0,0);
+ kcx.strokeStyle="rgba(75,155,242,.85)";kcx.lineWidth=1;kcx.setLineDash([3,3]);kcx.strokeRect(N/2-kNU/2+.5,N/2-kNV/2+.5,kNU-1,kNV-1);kcx.setLineDash([]);
+ for(const sp of SPIKES){kcx.strokeStyle="#f07a3c";kcx.lineWidth=1.5;kcx.beginPath();kcx.arc(sp.ku+N/2+.5,sp.kv+N/2+.5,4,0,7);kcx.stroke()}
+ $("krRow").classList.toggle("off",P.krecon==="all");$("kmpRow").classList.toggle("off",P.kmiss==="none");$("o_kmp").textContent=P.kmp+(P.kmiss==="centre"?"":"%");$("rfaRow").classList.toggle("off",P.rfn==="none");$("rffRow").classList.toggle("off",P.rfn!=="zip");$("o_rfa").textContent=P.rfa;$("o_rff").textContent=P.rff;$("o_KR").textContent=P.KR+"% of k-max";
+ const t=[];
+ if(P.krecon==="all")t.push("The centre of k-space holds the low spatial frequencies, which set overall signal and contrast. The edges hold the high frequencies that carry fine detail and sharp edges. Every k-space point contributes to every pixel.");
+ if(P.krecon==="center")t.push(`Only the central ${P.KR}% of k-space is used. Contrast and brightness survive, but fine detail is lost and the image blurs.`);
+ if(P.krecon==="edges")t.push(`The central ${P.KR}% is removed. Large-scale contrast disappears and only edges and fine detail remain.`);
+ if(P.kacq==="r2")t.push("Skipping every other phase line halves the scan time but folds the image over itself. Parallel imaging would unfold it.");
+ if(P.kmiss==="lines")t.push("Lost lines (dropped data, a failed receive channel or a gradient fault) are zeros in k-space. Missing high-frequency lines blur and ring the image; the gaps also leave a faint striped, ghost-like texture across the phase direction.");
+ if(P.kmiss==="points")t.push("Isolated lost points act like random noise in the image. Because each k-space point contributes to every pixel, the loss spreads as a fine, low-level texture rather than a local defect.");
+ if(P.kmiss==="centre")t.push("Losing central lines removes the low spatial frequencies that carry contrast and brightness. The image keeps its edges but looks flat and washed out.");
+ if(P.rfn==="zip")t.push("Narrowband RF interference (a monitor, a leaky door seal, a nearby transmitter) deposits energy at one frequency in every phase line. In the image it is a zipper: a line of bright dots perpendicular to the frequency axis at the position matching that frequency. Moving the frequency moves the line.");
+ if(P.rfn==="broad")t.push("Broadband RF noise raises the noise floor in every k-space point. The image is grainy with a lower SNR, and the fine k-space detail sinks into the noise.");
+ if(P.kacq==="pf")t.push("Partial Fourier acquires 5/8 of the phase lines and fills the rest from conjugate symmetry. The scan is shorter and SNR is lower.");
+ $("ktip").textContent=t.join(" ")}
+function kPos(e){const r=kcv.getBoundingClientRect();return{x:Math.floor((e.clientX-r.left)/r.width*N),y:Math.floor((e.clientY-r.top)/r.height*N)}}
+kcv.addEventListener("pointermove",e=>{const{x,y}=kPos(e);if(x<0||y<0||x>=N||y>=N)return;const ku=x-N/2,kv=y-N/2,pAP=P.pdir==="AP",kf=pAP?ku:kv,kph=pAP?kv:ku,mag=Math.hypot(ku,kv);
+ $("kinfo").textContent=`Frequency-encode index ${kf}, phase-encode index ${kph}\n`+(mag?`Stripes ${(P.FOV/mag).toFixed(1)} mm apart`:"Centre point: overall brightness")+`\nClick to add a spike here`});
+kcv.addEventListener("click",e=>{const{x,y}=kPos(e);if(x<0||y<0||x>=N||y>=N)return;SPIKES.push({ku:x-N/2,kv:y-N/2,ph:Math.random()*6.283});if(SPIKES.length>6)SPIKES.shift();schedule()});
+$("kclear").addEventListener("click",()=>{SPIKES.length=0;schedule()});
+
+/* ---------- plots ---------- */
+const PLT={mz:{t:null},mxy:{t:null}};
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function series(){const fib=P.seq==="DWI"&&P.ddir!=="trace",s=fib?[["csf","CSF"],["gm","GM"],["wm"+P.ddir,"WM along gradient"],["wm"+(P.ddir==="x"?"z":"x"),"WM across gradient"],["fat","Fat"]]:[["csf","CSF"],["gm","GM"],["wm","WM"],["fat","Fat"]];if(P.path==="infarct")s.push(["inf","Infarct"]);if(P.path==="ms")s.push(["ms","MS plaque"]);if(P.path==="lipoma")s.push(["lip","Lipoma"]);if(P.path==="fwm")s.push(["fwm","Mixed lesion"]);if(P.path==="tumor"){s.push(["rim","Tumor rim"]);s.push(["edema","Edema"])}return s}
+const sCol=k=>k==="wm"+P.ddir&&k!=="wm"?css("--les"):k.length===3&&k[0]==="w"&&k!=="wm"?css("--wm"):COL[k]?css(COL[k]):css("--les");
+function mzOf(k,t){const{PD,T1}=props(k),E1=Math.exp(-P.TR/T1);
+ if(P.seq==="IR"){const Mi=-(1-Math.exp(-(P.TR-P.TI)/T1));return PD*(1-(1-Mi)*Math.exp(-t/T1))}
+ if(isG()){const a=P.FA*Math.PI/180,Mss=(1-E1)/(1-Math.cos(a)*E1);return PD*(1-(1-Mss*Math.cos(a))*Math.exp(-t/T1))}
+ return PD*(1-Math.exp(-t/T1))}
+function mxyOf(k,t){const{PD,T1,T2,T2s,ADC}=props(k),E1=Math.exp(-P.TR/T1);let m0;
+ if(P.seq==="IR")m0=PD*(1-2*Math.exp(-P.TI/T1)+E1);else if(isG()){const a=P.FA*Math.PI/180;m0=PD*Math.sin(a)*(1-E1)/(1-Math.cos(a)*E1)}else m0=PD*(1-E1)*(P.seq==="DWI"?Math.exp(-P.b*ADC*1e-3):1);
+ return m0*Math.exp(-t/(isG()?T2s:T2))}
+function niceStep(r){const p=Math.pow(10,Math.floor(Math.log10(r/4))),m=r/4/p;return(m<1.5?1:m<3.5?2:m<7.5?5:10)*p}
+function plot(id,fn,tmax,marks,sym,unit){
+ const c=$(id),d=devicePixelRatio||1,W=c.clientWidth||400,H=220;c.width=W*d;c.height=H*d;const g=c.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
+ const L=44,R=12,T=10,B=26,pw=W-L-R,ph=H-T-B,ser=series();
+ let ymin=0,ymax=1;if(sym){ymin=-1}
+ const X=t=>L+t/tmax*pw,Y=v=>T+(1-(v-ymin)/(ymax-ymin))*ph;
+ g.font="11px "+css("--mono").split(",")[0].replace(/"/g,"")+", monospace";g.lineWidth=1;g.strokeStyle=css("--line");g.fillStyle=css("--mute");
+ for(let v=ymin;v<=ymax+1e-9;v+=sym?.5:.25){g.beginPath();g.moveTo(L,Y(v));g.lineTo(L+pw,Y(v));g.stroke();g.fillText(v.toFixed(2),4,Y(v)+4)}
+ const ts=niceStep(tmax);for(let t=0;t<=tmax+1e-6;t+=ts){g.beginPath();g.moveTo(X(t),T);g.lineTo(X(t),T+ph);g.stroke();g.fillText(String(Math.round(t*10)/10),X(t)-8,H-9)}
+ g.fillText(unit||"ms",L+pw-(unit?52:16),H-9);
+ g.setLineDash([4,4]);g.strokeStyle=css("--mute");
+ for(const[t,lab]of marks){if(t>tmax)continue;g.beginPath();g.moveTo(X(t),T);g.lineTo(X(t),T+ph);g.stroke();g.fillText(lab,Math.min(X(t)+3,L+pw-28),T+11)}
+ g.setLineDash([]);
+ for(const[k]of ser){g.strokeStyle=sCol(k);g.lineWidth=2;g.beginPath();for(let i=0;i<=160;i++){const t=tmax*i/160,v=clamp(fn(k,t),ymin,ymax);i?g.lineTo(X(t),Y(v)):g.moveTo(X(t),Y(v))}g.stroke()
+  const tm=marks.length?marks[marks.length-1][0]:0;if(tm<=tmax){g.fillStyle=sCol(k);g.beginPath();g.arc(X(tm),Y(clamp(fn(k,tm),ymin,ymax)),3.5,0,7);g.fill()}}}
+function plots(){
+ const ser=series(),leg=ser.map(([k,n])=>`<span><i style="background:${sCol(k)}"></i>${n}</span>`).join("");$("legend1").innerHTML=leg;$("legend2").innerHTML=leg;$("legend3").innerHTML=leg;$("pDiff").hidden=P.seq!=="DWI";
+ const mzMarks=P.seq==="IR"?[[P.TI,"TI"],[P.TR,"TR"]]:[[P.TR,"TR"]];
+ const defMz=P.TR,defMxy=Math.max(P.TE*2.2,40);
+ const tz=PLT.mz.t||defMz,tx=PLT.mxy.t||defMxy;
+ plot("plotMz",mzOf,tz,P.seq==="IR"?[[P.TR,"TR"],[P.TI,"TI"]]:mzMarks,false);
+ plot("plotMxy",mxyOf,tx,[[P.TE,"TE"]],P.seq==="IR");
+ if(P.seq==="DWI")plot("plotDiff",(k,b)=>Math.exp(-b*props(k).ADC*1e-3),3000,[[P.b,"b"]],false,"s/mm²");
+ $("mzTip").textContent=P.seq==="IR"?"After the 180° inversion each tissue recovers from negative Mz. The signal depends on where each curve sits at TI, and a curve crossing zero at TI is nulled."
+  :isG()?"With a short TR the magnetization never fully recovers. Each tissue settles at a steady state set by T1 and the flip angle.":"The longer T1 of CSF means it recovers slowly, so at short TR it contributes little signal.";
+ $("diffTip").textContent="Each tissue loses signal as e^(−b·ADC). CSF, with an ADC near 3, is gone by b = 1000. An acute infarct has a low ADC, so it keeps its signal and stands out.";
+ $("mxyTip").textContent=isG()?"Gradient echo decay follows T2*, which is faster than T2 because field inhomogeneity dephases the spins and nothing refocuses them.":"Decay follows T2. The signal at TE is what the image shows. Fat and CSF separate most when TE is long."}
+document.querySelectorAll(".zoom").forEach(z=>z.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const w=z.dataset.plot,def=w==="mz"?P.TR:Math.max(P.TE*2.2,40),cur=PLT[w].t||def;
+ if(b.dataset.z==="out")PLT[w].t=cur*1.6;if(b.dataset.z==="in")PLT[w].t=cur/1.6;if(b.dataset.z==="reset")PLT[w].t=null;
+ if(b.dataset.z==="full")PLT[w].t=w==="mz"?props("csf").T1*3:Math.max(props("gm").T2*3,200);plots()}));
+function table(){const sg=SIG,ks=(P.seq==="DWI"&&P.ddir!=="trace"?["csf","gm","wm"+P.ddir,"wm"+(P.ddir==="x"?"z":"x"),"fat","musc"]:["csf","gm","wm","fat","musc"]).concat(P.path==="ms"?["ms"]:P.path==="tumor"?["rim","edema","core"]:P.path==="infarct"?["inf"]:P.path==="lipoma"?["lip"]:P.path==="fwm"?["fwm"]:[]);
+ const mx=Math.max(...ks.map(k=>Math.abs(sg[IX[k]])),1e-9);
+ $("tbl").innerHTML="<tr><th>Tissue</th><th>T1</th><th>T2"+(isG()?"*":"")+"</th><th>PD</th>"+(P.seq==="DWI"?"<th>ADC</th>":"")+"<th>Signal</th></tr>"+
+ ks.map(k=>{const p=props(k),v=sg[IX[k]],pc=Math.abs(v)/mx*100;
+  return`<tr><td>${TIS[k].n}</td><td class="n">${p.T1.toFixed(0)}</td><td class="n">${(isG()?p.T2s:p.T2).toFixed(0)}</td><td class="n">${p.PD.toFixed(2)}</td>${P.seq==="DWI"?`<td class="n">${p.ADC.toFixed(2)}</td>`:""}<td class="n"><span class="bar"><b style="width:${pc.toFixed(1)}%;background:${sCol(k)}"></b></span>${v<0?"−":""}${pc.toFixed(0)}%</td></tr>`}).join("")}
+
+/* ---------- info, tags ---------- */
+function wtag(){const s=P.seq;
+ if(s==="DIXON"){const n={water:["mDixon water","Fat and water echoes are separated, so only the water signal remains. Fat is suppressed without a frequency-selective pulse, so it works even where the field is uneven."],fat:["mDixon fat","Only the fat component is shown. Marrow and subcutaneous fat are bright and brain water is nearly absent."],ip:["mDixon in-phase","Fat and water add at the in-phase echo, so this looks like a conventional T1 gradient echo with bright fat."],op:["mDixon opposed-phase","Fat and water subtract at this echo. Voxels that hold both lose signal, which draws a dark outline at fat–water boundaries (India-ink artifact)."]};return n[P.dout]}
+ if(s==="DWI"){if(P.adcmap&&P.b>0)return["ADC map","The apparent diffusion coefficient is calculated from the b = 0 and b images. Restricted diffusion is dark and free water is bright, with no T2 contribution."];if(P.b===0)return["DWI at b = 0","With no diffusion weighting this is a T2-weighted EPI image. Lesions that are bright here owe it to T2."];return["Diffusion-weighted",(P.ddir!=="trace"?"The gradient is along "+({x:"L–R",y:"A–P",z:"S–I"})[P.ddir]+". Fibres running along that axis lose the most signal and look dark; fibres at right angles stay bright. ":"")+"Signal falls with e^(−b·ADC). A bright lesion may be true restricted diffusion or T2 shine-through; the ADC map tells them apart."]}
+ if(s==="IR"){if(P.psir)return["T1 PSIR","Phase-sensitive inversion recovery keeps the sign of the signal, so tissues recovering from negative Mz appear darker than zero. This stretches T1 contrast."];
+  if(P.TE>=60&&Math.abs(P.TI-nullTI("csf"))<250)return["T2 FLAIR","TI is close to the CSF null point, so CSF is dark while T2-prolonged lesions stay bright."];
+  if(Math.abs(P.TI-nullTI("fat"))<120)return["STIR","TI is close to the fat null point, so fat is dark. STIR suppresses fat regardless of how it is shaped."];
+  return["Inversion recovery","TI chooses which tissue passes through zero. Use the Null buttons to find it."]}
+ if(s==="GRE")return P.FA>=45&&P.TE<=10?["T1 spoiled GRE","A large flip angle with a short TE and TR emphasizes T1 differences."]:P.FA<=30&&P.TE>=15?["T2* GRE","A small flip angle and longer TE emphasize T2* decay, which is sensitive to field distortions."]:["Mixed GRE","No single mechanism dominates."];
+ if(P.TR<=800&&P.TE<=30)return["T1-weighted","Short TR lets tissues with short T1 recover and so appear bright; short TE limits T2 decay. Fat is bright and CSF is dark."];
+ if(P.TR>=2000&&P.TE>=70)return["T2-weighted","Long TR removes T1 effects and long TE lets T2 differences show. CSF and edema are bright."];
+ if(P.TR>=2000&&P.TE<=40)return["PD-weighted","Long TR and short TE leave mostly proton density, so contrast is subtle."];
+ return["Mixed weighting","Neither T1 nor T2 differences clearly dominate."]}
+function info(){const s=scanSec();$("stTime").textContent=fmtTime(s);$("stTimeS").textContent=P.seq==="FSE"?"ETL "+P.ETL+" speeds this up":P.seq==="DWI"?(P.b>0?(P.ddir==="trace"?"b0 plus 3 directions":"b0 plus 1 direction"):"single b = 0 image"):"";
+ $("stSNR").textContent=snrRel().toFixed(2);const nx=MATS[P.NX],ny=MATS[P.NY];
+ $("stVox").textContent=`${(P.FOV/nx).toFixed(2)}×${(P.FOV/ny).toFixed(2)}`;$("stVoxS").textContent=`× ${P.THK} mm slice`;
+ $("stCS").textContent=fatShiftPx().toFixed(1);const[t,x]=wtag();$("wTag").textContent=t;$("wText").textContent=x+(P.susc!=="none"?" "+(isG()?"Susceptibility sources dephase spins locally. Signal loss grows with TE and field strength, and image distortion shrinks as bandwidth rises.":"The spin echo refocuses the dephasing, so there is no blooming. The field distortion still shifts signal along the frequency axis."):"");
+ plots();table();spUpdate()}
+
+/* ---------- controls ---------- */
+const SL=[
+ ["pTiming","TR","TR (repetition time)",10,12000,10,v=>v+" ms"],["pTiming","TE","TE (echo time)",2,300,1,v=>v+" ms"],
+ ["pTiming","TI","TI (inversion time)",20,4000,10,v=>v+" ms","ir"],["pTiming","FA","Flip angle",2,90,1,v=>v+"°","gre"],["pTiming","ETL","Echo train length",2,32,1,v=>v,"etl"],["pTiming","b","Diffusion weighting (b-value)",0,3000,50,v=>v+" s/mm²","dwi"],
+ ["pGeom","Z","Slice position (axial)",-56,86,2,v=>(v>=0?"+":"")+v+" mm"],["pGeom","THK","Slice thickness",1,10,.5,v=>v+" mm"],["pGeom","NEX","NEX (averages)",1,8,1,v=>v],
+ ["pGeom","NX","Frequency matrix",0,4,1,v=>MATS[v]],["pGeom","NY","Phase matrix",0,4,1,v=>MATS[v]],["pGeom","FOV","Field of view",160,300,5,v=>v+" mm"],
+ ["pGeom","BW","Receiver bandwidth",8,128,2,v=>"±"+v/2+" kHz"],["pOpt","MOT","Patient motion",0,10,.5,v=>v==0?"none":v]];
+for(const[p,id,lab,mn,mx,st,f,cls]of SL){const d=document.createElement("div");d.className="row"+(cls?" r-"+cls:"");d.id="row_"+id;
+ d.innerHTML=`<label for="${id}">${lab} <output id="o_${id}"></output></label><input type="range" id="${id}" min="${mn}" max="${mx}" step="${st}">`;
+ $(p).appendChild(d);$(id).addEventListener("input",e=>{P[id]=+e.target.value;WIN.auto=true;changed()})}
+$("row_TI").insertAdjacentHTML("beforeend",`<div class="btns nullrow"><button class="btn" data-null="fat" type="button">Null fat</button><button class="btn" data-null="wm" type="button">Null WM</button><button class="btn" data-null="csf" type="button">Null CSF</button></div><label class="chk"><input type="checkbox" id="psir"> Phase-sensitive (real) reconstruction</label>`);
+$("row_b").insertAdjacentHTML("afterend",`<div class="row" id="row_dd"><label for="ddir">Diffusion gradient direction</label><select id="ddir"><option value="trace">Trace (average of 3 directions)</option><option value="x">Left–right</option><option value="y">Anterior–posterior</option><option value="z">Superior–inferior</option></select></div><div class="row" id="row_dout"><label for="dout">mDixon image</label><select id="dout"><option value="water">Water only</option><option value="fat">Fat only</option><option value="ip">In-phase</option><option value="op">Opposed-phase</option></select></div>`);
+$("row_b").insertAdjacentHTML("beforeend",`<label class="chk"><input type="checkbox" id="adcmap"> Show ADC map (needs b above 0)</label>`);
+$("row_FA").insertAdjacentHTML("beforeend",`<div class="btns"><button class="btn" id="ernst" type="button">Set Ernst angle for WM</button></div>`);
+$("row_NY").insertAdjacentHTML("afterend",`<div class="row"><label>Phase-encode direction</label><div class="seg" id="pdir"><button data-v="AP" class="on" type="button">A to P</button><button data-v="LR" type="button">R to L</button></div></div>`);
+$("pOpt").insertAdjacentHTML("afterbegin",`<label class="chk"><input type="checkbox" id="fatsat"> Chemical fat saturation</label><label class="chk"><input type="checkbox" id="skull"> Skull stripped: brain only, using the ICBM152 brain mask (removes scalp, fat, skull and eyes)</label><label class="chk"><input type="checkbox" id="gd"> Gadolinium given (shortens T1 of the enhancing rim)</label>`);
+$("pOpt").insertAdjacentHTML("beforeend",`<div class="row"><label for="path">Pathology</label><select id="path"><option value="none">None (normal brain)</option><option value="ms">Multiple sclerosis plaques</option><option value="tumor">Tumor with edema</option><option value="infarct">Acute infarct (right hemisphere)</option><option value="lipoma">Pericallosal lipoma (pure fat, use slice +28)</option><option value="fwm">Fat–water mixed lesion (50% fat, left hemisphere)</option></select></div><div class="row"><label for="susc">Susceptibility source</label><select id="susc"><option value="none">None</option><option value="bleeds">Microbleeds (5 small foci)</option><option value="metal">Metal clip (left hemisphere)</option><option value="air">Air–bone interfaces (sinus, mastoid)</option></select></div>`);
+function segBind(id,key){document.querySelectorAll("#"+id+" button").forEach(b=>b.addEventListener("click",()=>{P[key]=b.dataset.v;if(key==="seq"&&P.seq==="DWI"&&P.TR<2500){P.TR=4000;P.TE=90;P.fatsat=true}if(key==="seq"&&P.seq==="DIXON"){P.TR=15;P.FA=15;P.fatsat=false}WIN.auto=true;changed()}))}
+segBind("field","field");segBind("seq","seq");segBind("pdir","pdir");segBind("krecon","krecon");
+$("adcmap").addEventListener("change",e=>{P.adcmap=e.target.checked;WIN.auto=true;changed()});
+$("psir").addEventListener("change",e=>{P.psir=e.target.checked;WIN.auto=true;changed()});
+$("fatsat").addEventListener("change",e=>{P.fatsat=e.target.checked;changed()});
+$("gd").addEventListener("change",e=>{P.gd=e.target.checked;changed()});
+for(const id of["ddir","dout","susc"])$(id).addEventListener("change",e=>{P[id]=e.target.value;WIN.auto=true;changed()});
+$("skull").addEventListener("change",e=>{P.skull=e.target.checked;changed()});
+$("path").addEventListener("change",e=>{P.path=e.target.value;changed()});
+$("kacq").addEventListener("change",e=>{P.kacq=e.target.value;changed()});
+$("kmiss").addEventListener("change",e=>{P.kmiss=e.target.value;changed()});$("rfn").addEventListener("change",e=>{P.rfn=e.target.value;changed()});
+for(const id of["kmp","rfa","rff"])$(id).addEventListener("input",e=>{P[id]=+e.target.value;WIN.auto=true;schedule()});
+$("KR").addEventListener("input",e=>{P.KR=+e.target.value;changed()});
+document.querySelectorAll("[data-null]").forEach(b=>b.addEventListener("click",()=>{P.seq="IR";P.TI=clamp(Math.round(nullTI(b.dataset.null)/10)*10,20,4000);WIN.auto=true;changed()}));
+$("ernst").addEventListener("click",()=>{P.seq="GRE";P.FA=clamp(Math.round(Math.acos(Math.exp(-P.TR/props("wm").T1))*180/Math.PI),2,90);changed()});
+function syncUI(){
+ for(const[,id,,, ,,f]of SL){$(id).value=P[id];$("o_"+id).textContent=f(P[id])}
+ for(const k of["field","seq","pdir","krecon"])document.querySelectorAll("#"+k+" button").forEach(b=>b.classList.toggle("on",b.dataset.v===String(P[k])));
+ $("adcmap").checked=P.adcmap;$("row_b").classList.toggle("off",P.seq!=="DWI");$("psir").checked=P.psir;$("fatsat").checked=P.fatsat;$("gd").checked=P.gd;$("skull").checked=P.skull;$("ddir").value=P.ddir;$("dout").value=P.dout;$("susc").value=P.susc;$("row_dd").classList.toggle("off",P.seq!=="DWI");$("row_dout").classList.toggle("off",P.seq!=="DIXON");$("row_TE").classList.toggle("off",P.seq==="DIXON");$("path").value=P.path;$("kacq").value=P.kacq;$("kmiss").value=P.kmiss;$("rfn").value=P.rfn;$("kmp").value=P.kmp;$("rfa").value=P.rfa;$("rff").value=P.rff;$("KR").value=P.KR;
+ $("seqDesc").textContent=SEQD[P.seq];
+ $("row_TI").classList.toggle("off",P.seq!=="IR");$("row_FA").classList.toggle("off",!isG());$("row_ETL").classList.toggle("off",!(P.seq==="FSE"||(P.seq==="IR"&&P.TE>=60)))}
+let pending=false;
+function schedule(){if(pending)return;pending=true;requestAnimationFrame(()=>{pending=false;try{render()}catch(e){console.error(e)}})}
+function changed(){syncUI();schedule()}
+const PRESETS=[
+ ["T1 SE",{seq:"SE",TR:500,TE:15}],["T2 FSE",{seq:"FSE",TR:4000,TE:100,ETL:16}],["PD FSE",{seq:"FSE",TR:3000,TE:25,ETL:8}],
+ ["T2 FLAIR",{seq:"IR",TR:9000,TE:120,ETL:24,TI:"csf"}],["STIR",{seq:"IR",TR:4000,TE:60,ETL:12,TI:"fat"}],["T1 IR (PSIR)",{seq:"IR",TR:2500,TE:12,TI:800,psir:true}],
+ ["T1 SPGR",{seq:"GRE",TR:200,TE:4,FA:70}],["T2* GRE",{seq:"GRE",TR:600,TE:20,FA:20}],
+ ["DWI (b 1000)",{seq:"DWI",TR:4000,TE:90,b:1000,fatsat:true,NX:2,NY:2,THK:5}],["DWI, acute infarct",{seq:"DWI",TR:4000,TE:90,b:1000,fatsat:true,NX:2,NY:2,THK:5,path:"infarct",Z:18}],["ADC map, infarct",{seq:"DWI",TR:4000,TE:90,b:1000,fatsat:true,NX:2,NY:2,THK:5,path:"infarct",Z:18,adcmap:true}],
+ ["DWI, L–R gradient",{seq:"DWI",TR:4000,TE:90,b:1000,fatsat:true,NX:2,NY:2,THK:5,ddir:"x",Z:22}],["DWI, A–P gradient",{seq:"DWI",TR:4000,TE:90,b:1000,fatsat:true,NX:2,NY:2,THK:5,ddir:"y",Z:22}],["DWI, S–I gradient",{seq:"DWI",TR:4000,TE:90,b:1000,fatsat:true,NX:2,NY:2,THK:5,ddir:"z",Z:22}],
+ ["mDixon water",{seq:"DIXON",TR:15,FA:15,dout:"water",THK:4}],["mDixon fat",{seq:"DIXON",TR:15,FA:15,dout:"fat"}],["mDixon in-phase",{seq:"DIXON",TR:15,FA:15,dout:"ip"}],["mDixon opposed-phase",{seq:"DIXON",TR:15,FA:15,dout:"op"}],["mDixon in-phase, mixed lesion",{seq:"DIXON",TR:15,FA:15,dout:"ip",path:"fwm",Z:16}],["mDixon opposed-phase, mixed lesion",{seq:"DIXON",TR:15,FA:15,dout:"op",path:"fwm",Z:16}],["mDixon water, lipoma",{seq:"DIXON",TR:15,FA:15,dout:"water",path:"lipoma",Z:28}],["mDixon fat, lipoma",{seq:"DIXON",TR:15,FA:15,dout:"fat",path:"lipoma",Z:28}],
+ ["GRE, microbleeds",{seq:"GRE",TR:600,TE:25,FA:20,susc:"bleeds",Z:16}],["GRE, metal clip",{seq:"GRE",TR:600,TE:20,FA:20,susc:"metal",Z:16}],["GRE, sinus and mastoid air",{seq:"GRE",TR:600,TE:20,FA:20,susc:"air",Z:16}],["SE, metal clip",{seq:"SE",TR:500,TE:15,susc:"metal",Z:16}],
+ ["T1 + Gd, tumor",{seq:"SE",TR:500,TE:15,gd:true,path:"tumor",Z:22}],["FLAIR, MS",{seq:"IR",TR:9000,TE:120,ETL:24,TI:"csf",path:"ms",Z:22}]];
+function applyPreset(p){const q=Object.assign({},p),ti=q.TI;delete q.TI;Object.assign(P,{psir:false,fatsat:false,gd:false,path:"none",adcmap:false,skull:false,ddir:"trace",dout:"water",susc:"none",NX:3,NY:3,THK:4,kmiss:"none",rfn:"none"},q);
+ if(typeof ti==="string"){P.TI=clamp(Math.round(nullTI(ti)/10)*10,20,4000)}else if(ti!==undefined)P.TI=ti;WIN.auto=true;changed()}
+$("presets").innerHTML=PRESETS.map((p,i)=>`<button class="btn" data-i="${i}" type="button">${p[0]}</button>`).join("");
+$("presets").addEventListener("click",e=>{const b=e.target.closest("button");if(b)applyPreset(PRESETS[+b.dataset.i][1])});
+
+/* ---------- quiz ---------- */
+const Q={on:false,cat:"mixed",cur:null,score:0,total:0,streak:0,saved:null,chalOrder:[],chalI:0};
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+function applyState(s){Object.assign(P,DEF,s);WIN.auto=true;$("lockwin").checked=false;changed()}
+const sigMap=()=>{const o={};KEYS.forEach((k,i)=>o[k]=SIG?SIG[i]:0);return o};
+const NAMEABLE=["T1 SE","T2 FSE","PD FSE","T2 FLAIR","STIR","T1 IR (PSIR)","T1 SPGR","T2* GRE","DWI (b 1000)","mDixon water","mDixon fat","mDixon opposed-phase","GRE, microbleeds","GRE, metal clip"];
+const CHAL=[
+ {title:"Null CSF at 3 T",st:{field:"3",seq:"IR",TR:9000,TE:120,ETL:24,TI:1200},hideNull:true,
+  goal:"This FLAIR has the wrong inversion time, so CSF is not dark. Adjust TI until CSF is black. The Null buttons are hidden.",
+  checks:[["CSF signal below 5% of gray matter",s=>Math.abs(s.csf)<.05*Math.abs(s.gm),s=>`CSF ${(100*Math.abs(s.csf)/Math.abs(s.gm)).toFixed(0)}% of GM`],["Keep T2 weighting (TE 80 ms or more)",()=>P.TE>=80,()=>"TE "+P.TE],["Stay on inversion recovery at 3 T",()=>P.seq==="IR"&&P.field==="3"]],
+  sol:()=>({TI:Math.round(nullTI("csf")/10)*10}),
+  explain:()=>`The null point is TI = T1 · ln(2 / (1 + e<sup>−TR/T1</sup>)). With CSF T1 near ${Math.round(props("csf").T1)} ms at 3 T and TR ${P.TR}, that is about ${Math.round(nullTI("csf"))} ms. At 1.5 T it is shorter, because T1 lengthens with field strength.`},
+ {title:"Fix the wraparound",st:{seq:"FSE",TR:4000,TE:100,ETL:16,FOV:180,pdir:"AP",Z:12},
+  goal:"The front and back of the head are wrapping into the image. Remove the wraparound without making the FOV larger than 190 mm.",
+  checks:[["Head fits the FOV along the phase direction",()=>(P.pdir==="AP"?210:175)<=P.FOV+1,()=>`head ${P.pdir==="AP"?210:175} mm · FOV ${P.FOV}`],["FOV no larger than 190 mm",()=>P.FOV<=190,()=>"FOV "+P.FOV],["No skipped phase lines",()=>P.kacq!=="r2"]],
+  sol:()=>({pdir:"LR"}),
+  explain:()=>"Wraparound happens only along the phase-encode direction. Switching the phase direction to the head's narrower axis (right to left) removes it without changing the FOV. Phase oversampling would also work, at the cost of scan time."},
+ {title:"T2 in under a minute",st:{seq:"FSE",TR:4000,TE:100,ETL:8,NEX:2},
+  goal:"Make a T2-weighted FSE image that takes one minute or less and keeps relative SNR at 0.8 or above.",
+  checks:[["T2-weighted (TR 2500 ms or more, TE 80 ms or more)",()=>(P.seq==="FSE"||P.seq==="SE")&&P.TR>=2500&&P.TE>=80,()=>`TR ${P.TR} · TE ${P.TE}`],["Scan time 1:00 or less",()=>scanSec()<=60.5,()=>fmtTime(scanSec())],["Relative SNR 0.8 or more",()=>snrRel()>=.8,()=>"SNR "+snrRel().toFixed(2)]],
+  sol:()=>({ETL:24,NEX:1,THK:5}),
+  explain:()=>"Scan time is TR × phase steps × NEX ÷ ETL. A longer echo train and a single average cut the time to about half a minute. Fewer averages cost SNR, and a slightly thicker slice buys much of it back."},
+ {title:"Shrink the fat shift",st:{field:"3",seq:"SE",TR:500,TE:15,NX:4,BW:32},
+  goal:"At 3 T the fat image is displaced along the frequency axis. Bring the fat shift to 1 pixel or less, with relative SNR of at least 0.4.",
+  checks:[["Fat shift 1 pixel or less",()=>fatShiftPx()<=1.0,()=>fatShiftPx().toFixed(1)+" px"],["Relative SNR 0.4 or more",()=>snrRel()>=.4,()=>"SNR "+snrRel().toFixed(2)],["Fat saturation left off",()=>!P.fatsat]],
+  sol:()=>({BW:64,NX:2}),
+  explain:()=>"Fat resonates about 3.5 ppm below water, which is 447 Hz at 3 T. The shift in pixels is that frequency divided by the bandwidth per pixel, so a wider bandwidth or a coarser frequency matrix reduces it. A wider bandwidth also adds noise."},
+ {title:"Make fat disappear",st:{seq:"SE",TR:500,TE:15,fatsat:false},
+  goal:"Suppress fat so that its signal is under 20% of gray matter, while staying T1-weighted (TR 800 ms or less).",
+  checks:[["Fat signal below 20% of gray matter",s=>Math.abs(s.fat)<.2*Math.abs(s.gm),s=>`fat ${(100*Math.abs(s.fat)/Math.abs(s.gm)).toFixed(0)}% of GM`],["TR 800 ms or less",()=>P.TR<=800,()=>"TR "+P.TR]],
+  sol:()=>({fatsat:true}),
+  explain:()=>"Fat saturation applies a frequency-selective pulse that removes fat signal before readout. An inversion recovery with TI near T1 · ln 2 for fat (STIR) also nulls it, but changes the contrast."},
+ {title:"Light up the tumor",st:{seq:"FSE",TR:4000,TE:100,ETL:16,path:"tumor",Z:22,gd:false},
+  goal:"Make a T1-weighted image (TR 800 ms or less) in which the enhancing rim is at least 1.4 times brighter than white matter. Gadolinium must be given.",
+  checks:[["Gadolinium given",()=>P.gd,()=>P.gd?"on":"off"],["T1-weighted (TR 800 ms or less)",()=>P.TR<=800,()=>"TR "+P.TR],["Enhancing rim 1.4× white matter or brighter",s=>s.rim>=1.4*s.wm,s=>`rim ${(s.rim/Math.max(s.wm,1e-9)).toFixed(1)}× WM`]],
+  sol:()=>({gd:true,seq:"SE",TR:500,TE:15}),
+  explain:()=>"Gadolinium shortens T1 where the blood-brain barrier is broken. The effect shows on T1-weighted images, where short-T1 tissue recovers quickly and is bright. With a long TR every tissue recovers fully, so T1 shortening adds little."}];
+const CHAL2={title:"Find the restricted diffusion",st:{seq:"DWI",TR:4000,TE:90,b:0,fatsat:true,NX:2,NY:2,THK:5,path:"infarct",Z:18},
+  goal:"A right-hemisphere infarct is only mildly bright at b = 0, where the image is T2-weighted. Raise the b-value until the infarct is at least 2 times brighter than white matter.",
+  checks:[["Diffusion-weighted sequence",()=>P.seq==="DWI"],["Infarct at least 2× white matter",s=>s.inf>=2*s.wm,s=>`infarct ${(s.inf/Math.max(s.wm,1e-9)).toFixed(1)}× WM`],["Fat saturation on",()=>P.fatsat]],
+  sol:()=>({b:1000}),
+  explain:()=>"An acute infarct restricts water motion, so its ADC is low and it loses little signal as b rises, while normal tissue darkens. At b = 0 its brightness comes from a longer T2 alone."};
+CHAL.push(CHAL2);
+CHAL.push({title:"Isolate the water signal",st:{seq:"GRE",TR:15,TE:4,FA:15,Z:10},
+  goal:"The scalp and marrow fat are bright. Make an image where fat is almost gone, without using fat saturation.",
+  checks:[["mDixon sequence",()=>P.seq==="DIXON"],["Fat below 20% of muscle",s=>Math.abs(s.fat)<.2*Math.abs(s.musc),s=>`fat ${(100*Math.abs(s.fat)/Math.max(Math.abs(s.musc),1e-9)).toFixed(0)}% of muscle`],["Fat saturation off",()=>!P.fatsat]],
+  sol:()=>({seq:"DIXON",dout:"water"}),
+  explain:()=>"The Dixon method uses the fact that fat and water precess 3.5 ppm apart. Two echoes taken in and out of phase can be solved for separate water and fat images, and the water image has almost no fat."});
+CHAL.push({title:"Make the microbleeds bloom",st:{seq:"GRE",TR:600,TE:5,FA:20,susc:"bleeds",Z:16,field:"1.5"},
+  goal:"Five microbleeds are almost invisible at this TE. Lengthen the echo time until the signal 5 mm from a bleed has fallen below half. Stay on gradient echo.",
+  checks:[["Gradient echo",()=>P.seq==="GRE"],["Signal 5 mm from a bleed below 50%",()=>bloomAt(5)<.5,()=>"signal "+(100*bloomAt(5)).toFixed(0)+"%"]],
+  sol:()=>({TE:40}),
+  explain:()=>"Gradient echo does not refocus field inhomogeneity, so signal near the iron falls as e^(−TE·R2′). R2′ rises with field strength, so a longer TE or 3 T makes the bleeds bloom more. A spin echo would hide them."});
+CHAL.push({title:"Darken the corpus callosum",st:{seq:"DWI",TR:4000,TE:90,b:100,fatsat:true,NX:2,NY:2,THK:5,Z:22,ddir:"trace"},
+  goal:"The corpus callosum fibres run left to right. Choose the gradient direction and a b-value of at least 500 so that they lose the most signal.",
+  checks:[["Gradient along left–right",()=>P.ddir==="x"],["b-value at least 500",()=>P.b>=500,()=>"b "+P.b]],
+  sol:()=>({ddir:"x",b:1000}),
+  explain:()=>"Water diffuses freely along axons but is hindered across them. A gradient along the fibres sees the fast diffusion, so signal falls most. The same fibres stay bright with a gradient at right angles."});
+CHAL.push({title:"Move the zipper out of the head",st:{seq:"FSE",TR:4000,TE:100,ETL:16,Z:10,rfn:"zip",rfa:6,rff:0,pdir:"AP"},
+  goal:"Narrowband RF interference is putting a zipper across the brain. You cannot remove the source, but you can change where the line falls. Move the zipper frequency so it lies outside the head, keeping the interference on.",
+  checks:[["Zipper interference still on",()=>P.rfn==="zip"&&P.rfa>=5],["Zipper outside the head (|frequency| 80 or more)",()=>Math.abs(P.rff)>=80,()=>"frequency "+P.rff]],
+  sol:()=>({rff:90}),
+  explain:()=>"A narrowband tone lands at one frequency position in the image, so it appears as a single line. If that position is outside the anatomy (as when the receive bandwidth or FOV is chosen to push it off the head), the zipper no longer overlies the brain. The true fix is to find and shield the RF source."});
+const ARTN=["RF zipper","Lost phase lines","Lost k-space points","Lost central lines","Broadband RF noise","Wraparound","Motion ghosting","Spike (herringbone)"];
+const ARTS={"RF zipper":{rfn:"zip",rfa:6,rff:40},"Lost phase lines":{kmiss:"lines",kmp:20},"Lost k-space points":{kmiss:"points",kmp:10},"Lost central lines":{kmiss:"centre",kmp:30},"Broadband RF noise":{rfn:"broad",rfa:6},"Wraparound":{FOV:170},"Motion ghosting":{MOT:6},"Spike (herringbone)":{}};
+const ARTE={"RF zipper":"A line of bright dots at one position across the image, perpendicular to the frequency axis. Cause: narrowband RF leaking into the room (monitor, door seal, transmitter).","Lost phase lines":"Ringing, blur and faint ghosting in the phase direction, with missing lines visible as black stripes in k-space. Cause: dropped data or a failed receive channel.","Lost k-space points":"A fine, low-level mottled texture over the whole image, with scattered black dots in k-space. Cause: isolated data loss.","Lost central lines":"Flat, low-contrast image that keeps its edges. The central k-space lines that carry contrast are missing.","Broadband RF noise":"Uniform graininess everywhere, with no line or pattern. The noise floor is raised across all of k-space.","Wraparound":"Anatomy outside the FOV folds back onto the opposite side of the image along the phase direction.","Motion ghosting":"Repeated faint copies of moving structures smeared along the phase direction.","Spike (herringbone)":"A single bad k-space point adds a regular diagonal stripe pattern over the whole image."};
+const PHYS=[
+ {q:"A lesion is bright on the in-phase image but loses most of its signal on the opposed-phase image. What does it contain?",o:["Fat and water mixed within the same voxels","Pure fat","Pure water","Iron"],a:0,e:"At the opposed-phase echo the fat and water signals in one voxel subtract. A lesion with roughly equal amounts of each nearly vanishes. Pure fat or pure water does not drop, because there is nothing to cancel."},
+ {q:"A pericallosal lipoma is bright on T1 and dark on the Dixon water image. Why does fat saturation or Dixon water make it disappear?",o:["It is pure fat, so its signal is assigned to the fat image","It contains iron","It has a very long T2","It has restricted diffusion"],a:0,e:"A lipoma is nearly pure fat. Fat saturation nulls it, and a Dixon water image contains only the water component, so the lipoma moves entirely to the fat-only image."},
+ {q:"On an opposed-phase image, why is there a thin dark line at the boundary between fat and muscle?",o:["Fat and water in the same voxel cancel at the opposed-phase echo","Fat has a very short T1","The fat shifts out of the voxel","Muscle has no signal at short TE"],a:0,e:"At the opposed-phase TE the fat and water vectors point in opposite directions. Voxels that hold both lose signal, which outlines the boundary (the India-ink artifact)."},
+ {q:"Why can Dixon fat suppression work where frequency-selective fat saturation fails?",o:["It separates fat and water from echo phase, so it does not need a uniform field","It uses a higher flip angle","It needs a longer TR","It removes T1 weighting"],a:0,e:"Fat saturation relies on a narrow frequency band, so field inhomogeneity (near metal, off-centre, or at 3 T) leaves fat unsuppressed. Dixon uses the phase difference between echoes instead."},
+ {q:"A diffusion gradient is applied left to right. Which structure loses the most signal?",o:["The corpus callosum, whose fibres run left to right","The corticospinal tract, whose fibres run up and down","The ventricles","The scalp fat"],a:0,e:"Signal loss depends on diffusion along the gradient direction. Water diffuses fastest along axons, so fibres parallel to the gradient are darkest."},
+ {q:"Why do microbleeds bloom on gradient echo but barely show on spin echo?",o:["The 180° pulse in spin echo refocuses the local dephasing","Spin echo has a lower SNR","Microbleeds have a short T1","Spin echo uses a longer TR"],a:0,e:"Iron distorts the local field. Gradient echo has no refocusing pulse, so dephasing accumulates with TE (T2* effect). Spin echo cancels the static part."},
+ {q:"You change from 1.5 T to 3 T with the same TE. What happens to susceptibility artifacts?",o:["Signal loss and distortion get larger","They get smaller","They disappear on gradient echo","They are unchanged"],a:0,e:"Field differences caused by susceptibility scale with B0, so dephasing and geometric shift both double. A shorter TE or a higher bandwidth compensates."},
+ {q:"How do you reduce geometric distortion next to a metal implant?",o:["Raise the receiver bandwidth","Lower the receiver bandwidth","Increase the TE","Increase the flip angle"],a:0,e:"A field offset moves signal by Δf divided by the bandwidth per pixel along the frequency axis. A higher bandwidth means fewer pixels of shift, at the cost of SNR."},
+ {q:"A thin line of bright dots crosses the image at a fixed position, perpendicular to the frequency axis. What is the most likely cause?",o:["Narrowband RF interference at one frequency","Patient motion","A random loss of k-space points","Gradient nonlinearity"],a:0,e:"A single-frequency RF source appears at one frequency position in every phase line, so it shows as a zipper. Changing the receive frequency window or shielding the room removes it."},
+ {q:"Which k-space loss makes the image look flat and low in contrast but still shows its edges?",o:["Loss of central lines","Loss of outer lines","Loss of random points","A single spike"],a:0,e:"The centre of k-space holds the low spatial frequencies that set contrast and brightness. The outer regions hold the edges and fine detail."},
+ {q:"Broadband RF noise differs from a zipper because it:",o:["Raises the noise floor everywhere without a localized line","Appears at only one frequency position","Is caused by patient motion","Only affects the phase direction"],a:0,e:"A zipper is narrowband and localized. Broadband noise adds energy across all of k-space, which lowers SNR and gives uniform graininess."},
+ {q:"A single bad point in k-space produces what pattern in the image?",o:["Regular diagonal stripes across the whole image","One bright pixel at the same location","A localized dark spot","Wraparound of the anatomy"],a:0,e:"Every k-space point is a sinusoidal stripe pattern spanning the whole image. A spike at a large k value gives fine, regular stripes (herringbone)."},
+ {q:"A lesion is bright on DWI and also bright on the ADC map. What is the most likely explanation?",o:["T2 shine-through, not restricted diffusion","Acute infarct with restricted diffusion","Fat signal that was not suppressed","Gadolinium enhancement"],a:0,e:"Restricted diffusion lowers ADC, so it is dark on the ADC map. A lesion that is also bright on the ADC map has a high ADC and is bright on DWI only because of its long T2."},
+ {q:"Why does an acute infarct look bright on a b = 1000 image?",o:["Water motion is restricted, so it loses less signal than normal tissue","It has a much shorter T1","It contains gadolinium","Its proton density is zero"],a:0,e:"Signal falls as e^(−b·ADC). With a low ADC the infarct keeps more of its signal while CSF and normal brain darken."},
+ {q:"You halve the receiver bandwidth. What happens?",o:["SNR rises and the fat shift doubles","SNR rises and the fat shift halves","SNR falls and the fat shift doubles","Nothing changes except scan time"],a:0,e:"Less bandwidth means less noise is admitted (SNR up by about √2), but each pixel covers fewer hertz, so the fat shift in pixels doubles."},
+ {q:"Which part of k-space mostly sets overall image contrast?",o:["The centre","The edges","The corners","All parts equally"],a:0,e:"The centre holds the low spatial frequencies and the total signal. The edges hold fine detail and edges."},
+ {q:"Why is CSF dark on a T1-weighted image?",o:["Its T1 is long, so little signal recovers within a short TR","Its T2 is long","It has low proton density","It is nulled by the 180° pulse"],a:0,e:"CSF has a T1 around 4000 ms. With TR near 500 ms it recovers only a small fraction of its magnetization."},
+ {q:"At 1.5 T with a long TR, which TI nulls CSF in a FLAIR sequence?",o:["About 2800 ms","About 400 ms","About 800 ms","About 100 ms"],a:0,e:"TI = T1 · ln 2, with T1 of CSF near 4000 ms, gives about 2800 ms."},
+ {q:"Moving from 1.5 T to 3 T with the same matrix and bandwidth, which statement is true?",o:["SNR rises, T1 values lengthen and the fat shift in hertz doubles","SNR falls and T1 shortens","Only the SNR changes","The fat shift disappears"],a:0,e:"Signal grows with field strength, tissue T1 lengthens, and the chemical shift between fat and water scales with B0 in hertz."},
+ {q:"Along which direction does wraparound appear?",o:["The phase-encode direction","The frequency-encode direction","Both equally","The slice direction only"],a:0,e:"Frequency encoding is oversampled and filtered. Phase encoding is not, so anatomy outside the FOV folds in along that axis."},
+ {q:"You double the phase matrix and keep TR and NEX. What happens to scan time?",o:["It doubles","It halves","It stays the same","It quadruples"],a:0,e:"Scan time = TR × phase steps × NEX ÷ ETL. Twice as many phase steps means twice the time."},
+ {q:"When does Gibbs ringing appear?",o:["When k-space is truncated before the signal has decayed to zero","When the TE is too long","When fat is saturated","When NEX is too high"],a:0,e:"Cutting off k-space at a sharp edge makes the point spread function ring, visible next to sharp boundaries."},
+ {q:"On a magnitude inversion recovery image, a tissue appears black when...",o:["TI sits at that tissue's zero crossing","TE equals its T2","The flip angle equals 90°","TR is longer than its T1"],a:0,e:"At the null point the longitudinal magnetization is zero when the readout pulse arrives, so there is no signal."}];
+function setHide(h){document.body.classList.toggle("hideinfo",h)}
+function updScore(){$("qScore").textContent=`Score ${Q.score} / ${Q.total}`+(Q.streak>1?` · streak ${Q.streak}`:"")}
+function feedback(h,ok){$("qFeedback").innerHTML=(ok===true?"<b>Correct.</b> ":ok===false?"<b>Not quite.</b> ":"")+h}
+function nextQuestion(){
+ const cat=Q.cat==="mixed"?["name","chal","phys","art"][Math.floor(Math.random()*4)]:Q.cat;
+ $("qBody").innerHTML="";$("qFeedback").innerHTML="";document.body.classList.remove("qchal","nonull");
+ if(cat==="name"){const pick=NAMEABLE[Math.floor(Math.random()*NAMEABLE.length)],pr=PRESETS.find(p=>p[0]===pick)[1];
+  applyState({field:Math.random()<.5?"1.5":"3",Z:[8,16,24,32][Math.floor(Math.random()*4)]});applyPreset(pr);setHide(true);
+  Q.cur={type:"name",a:pick,done:false};$("qText").textContent="Which sequence made this image?";$("qSolve").style.display="none";
+  const opts=shuffle([pick].concat(shuffle(NAMEABLE.filter(n=>n!==pick)).slice(0,3)));
+  $("qBody").innerHTML=`<div class="qopts">${opts.map(o=>`<button class="btn" data-a="${o}" type="button">${o}</button>`).join("")}</div>`}
+ else if(cat==="art"){const pick=ARTN[Math.floor(Math.random()*ARTN.length)];
+  applyState(Object.assign({seq:"FSE",TR:4000,TE:100,ETL:16,Z:[8,16,24][Math.floor(Math.random()*3)]},ARTS[pick]));SPIKES.length=0;if(pick==="Spike (herringbone)")SPIKES.push({ku:38,kv:22,ph:1.2});setHide(false);
+  Q.cur={type:"art",a:pick,done:false};$("qText").textContent="Which artifact or data fault is this?";$("qSolve").style.display="none";
+  const opts=shuffle([pick].concat(shuffle(ARTN.filter(n=>n!==pick)).slice(0,3)));
+  $("qBody").innerHTML=`<div class="qopts">${opts.map(o=>`<button class="btn" data-a="${o}" type="button">${o}</button>`).join("")}</div>`}
+ else if(cat==="chal"){if(Q.chalI>=Q.chalOrder.length){Q.chalOrder=shuffle(CHAL.map((_,i)=>i));Q.chalI=0}
+  const c=CHAL[Q.chalOrder[Q.chalI++]];applyState(c.st);setHide(false);document.body.classList.add("qchal");document.body.classList.toggle("nonull",!!c.hideNull);
+  Q.cur={type:"chal",c,done:false,gaveUp:false};$("qText").textContent=c.title;$("qSolve").style.display="";
+  $("qBody").innerHTML=`<p class="tip" style="margin:0">${c.goal}</p><ul id="qChecks">${c.checks.map(ch=>`<li><span>${ch[0]}</span><span class="now"></span></li>`).join("")}</ul>`}
+ else{const q=PHYS[Math.floor(Math.random()*PHYS.length)],o=shuffle(q.o.map((t,i)=>[t,i]));
+  applyState({});applyPreset(PRESETS[Math.floor(Math.random()*3)][1]);setHide(false);
+  Q.cur={type:"phys",q,done:false};$("qText").textContent=q.q;$("qSolve").style.display="none";
+  $("qBody").innerHTML=`<div class="qopts">${o.map(([t,i])=>`<button class="btn" data-i="${i}" type="button">${t}</button>`).join("")}</div>`}}
+$("qBody").addEventListener("click",e=>{const b=e.target.closest("button");const q=Q.cur;if(!b||!q||q.done)return;q.done=true;Q.total++;
+ if(q.type==="name"){const ok=b.dataset.a===q.a;ok?(Q.score++,Q.streak++):Q.streak=0;b.classList.add(ok?"right":"wrong");
+  document.querySelectorAll("#qBody .btn").forEach(x=>{if(x.dataset.a===q.a)x.classList.add("right")});setHide(false);
+  feedback(`This was <b>${q.a}</b>: TR ${P.TR}, TE ${P.TE}${P.seq==="IR"?", TI "+P.TI:""}${isG()?", flip "+P.FA+"°":""}${P.seq==="DWI"?", b "+P.b:""}. ${wtag()[1]}`,ok)}
+ else if(q.type==="art"){const ok=b.dataset.a===q.a;ok?(Q.score++,Q.streak++):Q.streak=0;b.classList.add(ok?"right":"wrong");
+  document.querySelectorAll("#qBody .btn").forEach(x=>{if(x.dataset.a===q.a)x.classList.add("right")});feedback(`This was <b>${q.a}</b>. ${ARTE[q.a]}`,ok)}
+ else{const ok=+b.dataset.i===q.q.a;ok?(Q.score++,Q.streak++):Q.streak=0;b.classList.add(ok?"right":"wrong");
+  document.querySelectorAll("#qBody .btn").forEach(x=>{if(+x.dataset.i===q.q.a)x.classList.add("right")});feedback(q.q.e,ok)}
+ updScore()});
+function quizOnRender(){const q=Q.cur;if(!Q.on||!q||q.type!=="chal")return;const lis=document.querySelectorAll("#qChecks li"),s=sigMap();let all=true;
+ q.c.checks.forEach((ch,i)=>{const ok=!!ch[1](s);all=all&&ok;if(lis[i]){lis[i].classList.toggle("ok",ok);lis[i].querySelector(".now").textContent=ch[2]?ch[2](s):""}});
+ if(all&&!q.done){q.done=true;if(!q.gaveUp){Q.total++;Q.score++;Q.streak++;updScore();feedback(q.c.explain(),true)}}}
+$("qNext").addEventListener("click",nextQuestion);
+$("qSolve").addEventListener("click",()=>{const q=Q.cur;if(!q||q.type!=="chal")return;if(!q.done&&!q.gaveUp){q.gaveUp=true;Q.total++;Q.streak=0;updScore()}
+ Object.assign(P,q.c.sol());WIN.auto=true;changed();feedback("<b>Solution applied.</b> "+q.c.explain())});
+document.querySelectorAll("#qCat button").forEach(b=>b.addEventListener("click",()=>{Q.cat=b.dataset.v;document.querySelectorAll("#qCat button").forEach(x=>x.classList.toggle("on",x===b));nextQuestion()}));
+$("quizBtn").addEventListener("click",()=>{Q.on=!Q.on;document.body.classList.toggle("quiz",Q.on);$("quizBtn").textContent=Q.on?"Exit quiz":"Quiz mode";
+ if(Q.on){Q.saved=JSON.parse(JSON.stringify(P));updScore();window.scrollTo({top:0,behavior:"smooth"});nextQuestion()}
+ else{setHide(false);document.body.classList.remove("qchal","nonull");Q.cur=null;SPIKES.length=0;applyState(Q.saved||DEF)}});
+
+/* ---------- spin physics module ---------- */
+const probit=p=>{const a=[-39.69683028665376,220.9460984245205,-275.9285104469687,138.357751867269,-30.66479806614716,2.506628277459239],b=[-54.47609879822406,161.5858368580409,-155.6989798598866,66.80131188771972,-13.28068155288572],c=[-.007784894002430293,-.3223964580411365,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],d=[.007784695709041462,.3224671290700398,2.445134137142996,3.754408661907416];
+ let q,r;if(p<.02425){q=Math.sqrt(-2*Math.log(p));return(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}
+ if(p>.97575){q=Math.sqrt(-2*Math.log(1-p));return-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1)}
+ q=p-.5;r=q*q;return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1)};
+const SPN=36,SPQ=Array.from({length:SPN},(_,i)=>(i+.5)/SPN);
+const SPC=SPQ.map((q,i)=>Math.tan(Math.PI*(SPQ[(i*7)%SPN]-.5))),SPU=SPQ.map((q,i)=>2*SPQ[(i*11)%SPN]-1),SPR=SPQ.map((q,i)=>probit(SPQ[(i*5)%SPN]));
+const SP={t:0,play:false,lab:false,ex:true,tis:"wm",ff:50,raf:0,prev:0,keys:""};
+function spP(){const k=SP.tis,pr=props(k),seq=P.seq,dix=seq==="DIXON",T2=pr.T2,T2s=pr.T2s,T1=pr.T1,TE=P.TE,E1=Math.exp(-P.TR/T1),se=!(seq==="GRE"||dix);
+ let alpha=Math.PI/2,mzb=1-E1;
+ if(!se){alpha=P.FA*Math.PI/180;mzb=(1-E1)/(1-Math.cos(alpha)*E1)}else if(seq==="IR")mzb=1-2*Math.exp(-P.TI/T1)+E1;
+ const n=!se?0:Math.min(4,seq==="FSE"?P.ETL:seq==="IR"?irEtl():1),pul=[];for(let j=0;j<n;j++)pul.push(TE/2+j*TE);
+ const dw=.9363*B0(),ff=SP.ff/100;
+ const grp=dix?[{o:0,a:1-ff},{o:-dw,a:ff,fat:1}]:k==="fat"?[{o:-dw,a:1,fat:1}]:[{o:0,a:1}];
+ const sd=seq==="DWI"&&P.b>0?Math.sqrt(2*P.b*pr.ADC*1e-3):0;
+ return{k,T1,T2,T2s,TE,se,alpha,mzb,m0:Math.abs(mzb)*Math.sin(alpha),neg:mzb<0,pul,grp,sd,invTp:Math.max(1/T2s-1/T2,1e-5)*(SP.ex?10:1),T2e:1/(1/T2+Math.max(1/T2s-1/T2,1e-5)*(SP.ex?10:1)),gs:6*Math.PI/TE,tmax:se?Math.max(1,n)*TE*1.08:TE*1.3,n,dix}}
+function spPh(i,g,t,p){const w=SPC[i]*p.invTp+g.o;let th=0,tc=0;
+ for(const pt of p.pul){if(pt>=t)break;th=-(th+w*(pt-tc));tc=pt}
+ th+=w*(t-tc);
+ if(!p.se)th+=SPU[i]*p.gs*(t<=p.TE/2?t:p.TE-t);
+ if(p.sd){const u=Math.min(1,Math.max(0,(t-.2*p.TE)/(.6*p.TE)));th+=SPR[i]*p.sd*u*u*(3-2*u)}
+ return th}
+function spMz(t,p){let m=p.mzb*Math.cos(p.alpha),tl=0;
+ for(const pt of p.pul){if(pt>=t)break;m=-(1-(1-m)*Math.exp(-(pt-tl)/p.T1));tl=pt}
+ return 1-(1-m)*Math.exp(-(t-tl)/p.T1)}
+function spNet(t,p,full){const A=Math.exp(-t/p.T2),lab=SP.lab?2*Math.PI*6*t/p.tmax:0,ph0=(p.neg?-Math.PI/2:Math.PI/2);
+ let X=0,Y=0;const iso=[],gn=[];
+ for(const g of p.grp){let gx=0,gy=0,cx=0,cy=0;
+  for(let i=0;i<SPN;i++){const f=ph0+spPh(i,g,t,p)+lab,ux=Math.cos(f),uy=Math.sin(f);cx+=ux;cy+=uy;gx+=A*ux;gy+=A*uy;if(full)iso.push([A*ux,A*uy,g.fat?1:0])}
+  gx/=SPN;gy/=SPN;cx/=SPN;cy/=SPN;gn.push({x:g.a*gx,y:g.a*gy,fat:g.fat,R:Math.hypot(cx,cy)});X+=g.a*gx;Y+=g.a*gy}
+ return{X,Y,A,iso,gn,mag:Math.hypot(X,Y)*p.m0}}
+const spF=ms=>ms<20?ms.toFixed(2)+" ms":ms.toFixed(0)+" ms";
+function spStage(t,p){const e=p.tmax*.015,pt=p.pul.find(x=>Math.abs(t-x)<e),ec=p.se?p.pul.some(x=>Math.abs(t-(x+p.TE/2))<e):Math.abs(t-p.TE)<e;
+ if(t<e)return p.se?"Excitation: a 90° RF pulse tips Mz into the transverse plane. Every spin starts in phase, so the net transverse magnetization is at its maximum.":`Excitation: a ${P.FA}° RF pulse tips only part of Mz into the transverse plane. All spins start in phase.`;
+ if(pt!==undefined)return"180° refocusing pulse: it mirrors every phase about the y axis. Spins that were ahead are now behind by the same amount, and they keep moving at the same rate.";
+ if(ec)return p.dix?(P.dout==="op"?"Opposed-phase echo: fat has precessed half a turn relative to water, so the two net vectors point in opposite directions and subtract.":"In-phase echo: fat has made a full turn relative to water, so the two vectors point the same way and add."):"Echo: the spins are back in phase, so Mxy peaks. It is smaller than at t = 0 only because of irreversible T2 decay.";
+ if(p.dix)return"Fat precesses about 3.5 ppm slower than water. In the rotating frame of water, the fat vector slowly turns away, so the angle between the two grows with time. Spin spread adds T2* dephasing on top.";
+ if(!p.se)return"Spins sit in slightly different fields, and the readout gradient adds a position-dependent phase. Phases fan out, so the vector sum shrinks much faster than T2 alone. The gradient reversal later undoes only the gradient part.";
+ if(t<p.pul[0])return"Spins precess at slightly different rates because of field inhomogeneity, so their phases fan out and the vector sum (the signal) falls faster than T2 alone."+(p.sd?" The diffusion gradients add a random phase to moving spins, which cannot be refocused.":"");
+ return"After the 180° pulse the fast spins that were ahead are now behind, so they catch up with the slow ones. The phases converge toward the echo."+(p.sd?" The extra phase from diffusion stays scrambled, so the echo is lower by e^(−b·ADC).":"")}
+function spDraw(){const cv=$("spCv");if(!cv||!A)return;const p=spP(),t=SP.t*p.tmax,W=cv.clientWidth||600,H=250,d=devicePixelRatio||1;
+ cv.width=W*d;cv.height=H*d;const g=cv.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
+ const ink=css("--ink"),mute=css("--mute"),acc=css("--accent"),line=css("--line"),fatc=css("--fat"),les=css("--les");
+ const S=spNet(t,p,true),mz=spMz(t,p),sz=Math.min(W/2,H)/2;
+ const arrow=(x0,y0,x1,y1,col,w)=>{g.strokeStyle=col;g.fillStyle=col;g.lineWidth=w;g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();const a=Math.atan2(y1-y0,x1-x0),l=Math.min(9,Math.hypot(x1-x0,y1-y0)*.5);if(l>2){g.beginPath();g.moveTo(x1,y1);g.lineTo(x1-l*Math.cos(a-.4),y1-l*Math.sin(a-.4));g.lineTo(x1-l*Math.cos(a+.4),y1-l*Math.sin(a+.4));g.closePath();g.fill()}};
+ g.font="11px IBM Plex Sans, sans-serif";g.fillStyle=mute;g.textAlign="center";g.fillText("Rotating frame, 3D view",W/4,13);g.fillText("Transverse plane, seen from above",3*W/4,13);
+ /* 3D */
+ {const cx=W/4,cy=H/2+12,s=sz*.85,az=-.6,el=.42,ca=Math.cos(az),sa=Math.sin(az),ce=Math.cos(el),se=Math.sin(el);
+  const pj=(x,y,z)=>{const xr=x*ca-y*sa,yr=x*sa+y*ca;return[cx+s*xr,cy-s*(z*ce+yr*se)]};
+  g.strokeStyle=line;g.lineWidth=1;g.beginPath();for(let a=0;a<=64;a++){const q=a/64*2*Math.PI,[X,Y]=pj(Math.cos(q),Math.sin(q),0);a?g.lineTo(X,Y):g.moveTo(X,Y)}g.stroke();
+  const o=pj(0,0,0);
+  for(const[l,v]of[["x′",[1.15,0,0]],["y′",[0,1.15,0]],["z (B0)",[0,0,1.18]]]){const q=pj(...v);g.strokeStyle=mute;g.lineWidth=1;g.beginPath();g.moveTo(o[0],o[1]);g.lineTo(q[0],q[1]);g.stroke();g.fillStyle=mute;g.fillText(l,q[0]+(l[0]==="z"?0:8),q[1]-4)}
+  for(const v of S.iso){const q=pj(v[0]*p.m0,v[1]*p.m0,mz);arrow(o[0],o[1],q[0],q[1],v[2]?fatc:ink,.8);}
+  const q=pj(S.X*p.m0,S.Y*p.m0,mz);g.globalAlpha=1;arrow(o[0],o[1],q[0],q[1],acc,3);
+  g.fillStyle=acc;g.textAlign="left";g.fillText("net M",Math.min(q[0]+6,W/2-34),q[1]);g.textAlign="center"}
+ /* dial */
+ {const cx=3*W/4,cy=H/2+12,s=sz*.85;g.strokeStyle=line;g.lineWidth=1;g.beginPath();g.arc(cx,cy,s,0,7);g.stroke();g.beginPath();g.arc(cx,cy,s*.5,0,7);g.stroke();
+  g.strokeStyle=mute;g.beginPath();g.moveTo(cx-s-6,cy);g.lineTo(cx+s+6,cy);g.moveTo(cx,cy-s-6);g.lineTo(cx,cy+s+6);g.stroke();g.fillStyle=mute;g.fillText("x′",cx+s+14,cy+4);g.fillText("y′",cx,cy-s-9);
+  g.globalAlpha=.6;for(const v of S.iso)arrow(cx,cy,cx+s*v[0],cy-s*v[1],v[2]?fatc:ink,.8);g.globalAlpha=1;
+  if(p.dix)for(const n of S.gn)arrow(cx,cy,cx+s*n.x,cy-s*n.y,n.fat?fatc:acc,2);
+  arrow(cx,cy,cx+s*S.X,cy-s*S.Y,p.dix?les:acc,3.2)}
+ /* readouts */
+ let sp="–";{const R=S.gn[0].R;sp=R>.995?"0°":(Math.sqrt(Math.max(0,-2*Math.log(Math.max(R,1e-6))))*180/Math.PI).toFixed(0)+"°"}
+ const ph=Math.atan2(S.Y,S.X)*180/Math.PI-90;
+ $("spRo").innerHTML=`<div>Time<b>${spF(t)}</b></div><div>Mz / M0<b>${mz.toFixed(2)}</b></div><div>|Mxy| / M0<b>${S.mag.toFixed(3)}</b></div><div>Phase spread<b>${sp}</b></div><div>Net phase<b>${S.mag<1e-3?"–":((ph%360+540)%360-180).toFixed(0)+"°"}</b></div>`;
+ $("spTip").textContent=spStage(t,p)+(P.seq==="FSE"&&P.ETL>4?" The first 4 echoes of the "+P.ETL+"-echo train are shown.":"");
+ spTrace(p,t)}
+function spTrace(p,t){const cv=$("spTr");const W=cv.clientWidth||600,H=170,d=devicePixelRatio||1;cv.width=W*d;cv.height=H*d;const g=cv.getContext("2d");g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
+ const ink=css("--ink"),mute=css("--mute"),acc=css("--accent"),line=css("--line"),les=css("--les");
+ const L=38,R=10,T=14,B=24,pw=W-L-R,ph=H-T-B;let mn=0,mx=p.m0;for(let j=0;j<=160;j++){const z=spMz(j/160*p.tmax,p);mn=Math.min(mn,z);mx=Math.max(mx,z)}
+ const hi=Math.max(mx,.05)*1.15,lo=mn<0?mn*1.15:-.04*hi;const X=x=>L+x/p.tmax*pw,Y=y=>T+(hi-y)/(hi-lo)*ph;
+ g.font="11px IBM Plex Mono, monospace";g.strokeStyle=line;g.lineWidth=1;g.fillStyle=mute;g.textAlign="right";
+ {const ys=niceStep(hi-lo);for(let v=Math.ceil(lo/ys)*ys;v<=hi+1e-9;v+=ys){g.beginPath();g.moveTo(L,Y(v));g.lineTo(L+pw,Y(v));g.stroke();g.fillText(v.toFixed(2),L-5,Y(v)+4)}}
+ g.textAlign="center";const st=niceStep(p.tmax);for(let x=0;x<=p.tmax+1e-9;x+=st){g.fillText(p.tmax<20?x.toFixed(1):x.toFixed(0),X(x),H-9)}g.fillText("ms",L+pw-8,H-9);
+ const curve=(fn,col,w,dash)=>{g.strokeStyle=col;g.lineWidth=w;g.setLineDash(dash||[]);g.beginPath();for(let j=0;j<=320;j++){const x=j/320*p.tmax,v=fn(x);j?g.lineTo(X(x),Y(v)):g.moveTo(X(x),Y(v))}g.stroke();g.setLineDash([])};
+ curve(x=>p.m0*Math.exp(-x/p.T2),mute,1,[5,4]);if(!p.se||p.dix)curve(x=>p.m0*Math.exp(-x/p.T2e),mute,1,[2,3]);
+ curve(x=>spMz(x,p),les,1.6);curve(x=>spNet(x,p,false).mag,acc,2.2);
+ g.strokeStyle=ink;g.setLineDash([3,3]);g.globalAlpha=.5;const ev=[[0,p.se?"90°":P.FA+"°"]].concat(p.pul.map(x=>[x,"180°"])).concat(p.se?p.pul.map((x,j)=>[x+p.TE/2,j?"":"echo"]):[[p.TE,"echo"]]);
+ g.fillStyle=mute;g.textAlign="center";for(const[x,l]of ev){g.beginPath();g.moveTo(X(x),T);g.lineTo(X(x),T+ph);g.stroke();if(l)g.fillText(l,X(x),T-3)}g.setLineDash([]);g.globalAlpha=1;
+ g.strokeStyle=ink;g.lineWidth=1.5;g.beginPath();g.moveTo(X(t),T);g.lineTo(X(t),T+ph);g.stroke();
+ g.textAlign="left";let lx=L+6;for(const[c,l]of[[acc,"|Mxy| net"],[les,"Mz"],[mute,"T2 / T2* envelope"]]){g.fillStyle=c;g.fillRect(lx,T+4,10,3);g.fillStyle=mute;g.fillText(l,lx+14,T+9);lx+=g.measureText(l).width+34}}
+function spUpdate(){const ks=["csf","gm","wm","fat","musc"].concat(P.path==="ms"?["ms"]:P.path==="tumor"?["rim","edema","core"]:P.path==="infarct"?["inf"]:P.path==="lipoma"?["lip"]:P.path==="fwm"?["fwm"]:[]),key=ks.join();
+ if(key!==SP.keys){SP.keys=key;$("spTis").innerHTML=ks.map(k=>`<option value="${k}">${TIS[k].n}</option>`).join("")}
+ if(!ks.includes(SP.tis))SP.tis="wm";$("spTis").value=SP.tis;$("spFfRow").classList.toggle("off",P.seq!=="DIXON");$("o_spFf").textContent=SP.ff+"%";spDraw()}
+function spTick(ts){if(!SP.play)return;const dt=Math.min(60,ts-SP.prev);SP.prev=ts;SP.t+=dt/9000;if(SP.t>1)SP.t=0;$("spT").value=Math.round(SP.t*1000);spDraw();SP.raf=requestAnimationFrame(spTick)}
+$("spPlay").addEventListener("click",()=>{SP.play=!SP.play;$("spPlay").textContent=SP.play?"Pause":"Play";if(SP.play){SP.prev=performance.now();SP.raf=requestAnimationFrame(spTick)}});
+$("spT").addEventListener("input",e=>{SP.t=e.target.value/1000;spDraw()});
+$("spTis").addEventListener("change",e=>{SP.tis=e.target.value;spDraw()});
+$("spFf").addEventListener("input",e=>{SP.ff=+e.target.value;$("o_spFf").textContent=SP.ff+"%";spDraw()});
+$("spEx").addEventListener("change",e=>{SP.ex=e.target.checked;spDraw()});
+$("spLab").addEventListener("change",e=>{SP.lab=e.target.checked;spDraw()});
+
+/* ---------- start ---------- */
+syncUI();
+loadAtlas().then(()=>{$("loading").hidden=true;changed()}).catch(err=>{console.error(err);$("loading").textContent="The anatomy file could not be loaded."});
+addEventListener("resize",()=>{if(SIG){plots();spDraw()}});
+</script>
